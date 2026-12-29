@@ -865,17 +865,6 @@
       speed: 2.0,
       hazard: true,
     });
-    spawnMovingBlock({
-      pattern: 'orbit',
-      x: view.width * 0.74,
-      y: Math.max(140, deckY - 250),
-      width: 52,
-      height: 28,
-      rangeX: 54,
-      rangeY: 42,
-      speed: 2.3,
-      hazard: true,
-    });
   }
 
   function startLevel2() {
