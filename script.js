@@ -358,9 +358,13 @@
       },
 
       background: {
-        stars: [],
+        sparkles: [],
+        mountains: [],
         clouds: [],
         foundries: [],
+        smokePuffs: [],
+        airships: [],
+        birds: [],
         embers: [],
       },
 
@@ -392,78 +396,156 @@
   const gameState = createInitialState();
 
   // --------------------------------------------------------------------------
-  // 8. BACKGROUND WORLD GENERATION
+  // 8. CARTOON SKY & FANTASY CLOUD FACTORY WORLD GENERATION
   // --------------------------------------------------------------------------
+  function generateMountainRidge(segments, baseY, minAmp, maxAmp, peakChance) {
+    const pts = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const wave =
+        Math.sin(t * Math.PI * 2.5 + rand(-0.2, 0.2)) * 0.35 +
+        Math.sin(t * Math.PI * 6.0 + rand(-0.3, 0.3)) * 0.2;
+      const peak = Math.random() < peakChance ? rand(0.55, 1.0) : rand(0.15, 0.52);
+      const h = lerp(minAmp, maxAmp, clamp(peak + wave * 0.25, 0, 1));
+      pts.push({
+        t,
+        y: baseY - h,
+        hasSnow: h > maxAmp * 0.62,
+      });
+    }
+    return pts;
+  }
+
   function initBackground() {
     const bg = gameState.background;
-    bg.stars = [];
+    bg.sparkles = [];
+    bg.mountains = [];
     bg.clouds = [];
     bg.foundries = [];
+    bg.smokePuffs = [];
+    bg.airships = [];
+    bg.birds = [];
     bg.embers = [];
 
-    // Subtle high-altitude stars
-    for (let i = 0; i < 42; i++) {
-      bg.stars.push({
+    // Gentle twinkling sunlit sky motes
+    for (let i = 0; i < 36; i++) {
+      bg.sparkles.push({
         x: Math.random(),
-        y: rand(0.02, 0.52),
-        size: rand(0.8, 2.0),
+        y: rand(0.05, 0.65),
+        size: rand(1.4, 3.2),
         phase: rand(0, Math.PI * 2),
-        speed: rand(0.5, 1.4),
+        speed: rand(1.2, 2.8),
       });
     }
 
-    // Distant floating cloud foundry silhouettes
-    const foundryCount = 5;
-    for (let i = 0; i < foundryCount; i++) {
-      const w = rand(110, 195);
-      const h = rand(65, 125);
+    // 3 atmospheric-perspective cartoon mountain ranges fitting single screen
+    bg.mountains = [
+      {
+        fill: '#89c4ee',
+        shade: '#6aa9d9',
+        outline: 'rgba(62, 118, 168, 0.28)',
+        snow: '#f7fcff',
+        baseY: 0.90,
+        pts: generateMountainRidge(12, 0.84, 0.08, 0.26, 0.55),
+      },
+      {
+        fill: '#5ba2d6',
+        shade: '#4384ba',
+        outline: 'rgba(42, 92, 140, 0.30)',
+        snow: '#e6f6ff',
+        baseY: 0.94,
+        pts: generateMountainRidge(10, 0.89, 0.06, 0.19, 0.45),
+      },
+      {
+        fill: '#4690b8',
+        shade: '#357499',
+        outline: 'rgba(32, 74, 106, 0.28)',
+        snow: null,
+        baseY: 1.0,
+        pts: generateMountainRidge(14, 0.93, 0.03, 0.11, 0.3),
+      },
+    ];
+
+    // Charming floating fantasy cloud factories (normalized slots so all fit on one screen)
+    const factorySpecs = [
+      { xNorm: 0.17, yNorm: 0.59, scale: 0.92, stacks: 2, speed: 4.5, palette: 'cream', bobSpeed: 0.9, gearDir: 1 },
+      { xNorm: 0.50, yNorm: 0.65, scale: 1.15, stacks: 3, speed: 3.2, palette: 'gold', bobSpeed: 0.7, gearDir: -1 },
+      { xNorm: 0.83, yNorm: 0.56, scale: 0.86, stacks: 2, speed: 5.0, palette: 'coral', bobSpeed: 1.05, gearDir: 1 },
+    ];
+    factorySpecs.forEach((spec, idx) => {
       bg.foundries.push({
-        x: (i / foundryCount) * (view.width + 320) - 160 + rand(-40, 40),
-        yOffset: rand(0.58, 0.72),
-        w,
-        h,
-        stacks: Math.floor(rand(2, 4)),
-        speed: rand(7, 13),
-        glowPhase: rand(0, Math.PI * 2),
+        x: spec.xNorm * view.width,
+        yNorm: spec.yNorm,
+        scale: spec.scale,
+        w: 168 * spec.scale,
+        h: 108 * spec.scale,
+        stacks: spec.stacks,
+        palette: spec.palette,
+        speed: spec.speed,
+        bobSpeed: spec.bobSpeed,
+        bobPhase: idx * 2.1,
+        gearAngle: idx * 0.8,
+        gearDir: spec.gearDir,
+        smokeTimer: rand(0.1, 0.5),
+      });
+    });
+
+    // Cute tiny drifting sky-blimps for fantasy factory charm
+    bg.airships = [
+      { x: view.width * 0.28, yNorm: 0.28, scale: 0.75, speed: 19, bobPhase: 0.4, color: '#ff8a5b' },
+      { x: view.width * 0.74, yNorm: 0.40, scale: 0.55, speed: 13, bobPhase: 2.3, color: '#ffd15c' },
+    ];
+
+    // Expressive flapping cartoon birds
+    for (let i = 0; i < 6; i++) {
+      bg.birds.push({
+        x: rand(0, view.width),
+        yNorm: rand(0.12, 0.42),
+        size: rand(6, 11),
+        speed: rand(26, 44),
+        flapPhase: rand(0, Math.PI * 2),
+        flapSpeed: rand(5.5, 8.2),
       });
     }
 
-    // 3 parallax cloud strata
+    // 3 parallax layers of fluffy cartoon clouds
     const layers = [
-      { count: 7, speed: 12, yMin: 0.22, yMax: 0.58, scaleMin: 0.65, scaleMax: 0.95, alpha: 0.24 },
-      { count: 8, speed: 24, yMin: 0.45, yMax: 0.80, scaleMin: 0.9, scaleMax: 1.35, alpha: 0.34 },
-      { count: 6, speed: 40, yMin: 0.76, yMax: 0.96, scaleMin: 1.25, scaleMax: 1.75, alpha: 0.48 },
+      { count: 6, speed: 9, yMin: 0.14, yMax: 0.44, sizeMin: 0.65, sizeMax: 0.95, alpha: 0.86 },
+      { count: 6, speed: 18, yMin: 0.38, yMax: 0.72, sizeMin: 0.80, sizeMax: 1.15, alpha: 0.78 },
+      { count: 5, speed: 28, yMin: 0.86, yMax: 0.97, sizeMin: 1.15, sizeMax: 1.55, alpha: 0.96 },
     ];
     layers.forEach((layer, layerIndex) => {
       for (let i = 0; i < layer.count; i++) {
         bg.clouds.push({
           layer: layerIndex,
-          x: Math.random() * (view.width + 420) - 210,
+          x: ((i + rand(0.1, 0.9)) / layer.count) * (view.width + 260) - 130,
           yNorm: rand(layer.yMin, layer.yMax),
-          rx: rand(95, 165) * layer.scaleMax * 0.72,
-          ry: rand(26, 48) * layer.scaleMax * 0.75,
-          speed: layer.speed * rand(0.85, 1.2),
+          rx: rand(76, 118) * rand(layer.sizeMin, layer.sizeMax),
+          ry: rand(26, 42) * rand(layer.sizeMin, layer.sizeMax),
+          speed: layer.speed * rand(0.85, 1.18),
           alpha: layer.alpha,
+          bobPhase: rand(0, Math.PI * 2),
           puffs: [
-            { ox: -0.45, oy: 0.08, s: rand(0.55, 0.75) },
-            { ox: -0.15, oy: -0.22, s: rand(0.68, 0.9) },
-            { ox: 0.2, oy: -0.14, s: rand(0.62, 0.85) },
-            { ox: 0.48, oy: 0.12, s: rand(0.5, 0.7) },
+            { ox: -0.52, oy: 0.14, r: 0.46 },
+            { ox: -0.22, oy: -0.22, r: 0.64 },
+            { ox: 0.14, oy: -0.32, r: 0.70 },
+            { ox: 0.46, oy: -0.02, r: 0.54 },
+            { ox: 0.66, oy: 0.18, r: 0.36 },
           ],
         });
       }
     });
 
-    // Ambient warm foundry embers rising from below
-    for (let i = 0; i < 46; i++) {
+    // Sunlit airy floating motes & golden dust
+    for (let i = 0; i < 38; i++) {
       bg.embers.push({
         x: Math.random() * view.width,
         y: Math.random() * view.height,
-        vx: rand(-16, 22),
-        vy: rand(-55, -18),
-        size: rand(1.1, 2.8),
-        alpha: rand(0.25, 0.8),
-        hue: Math.random() > 0.3 ? 'amber' : 'cyan',
+        vx: rand(-12, 18),
+        vy: rand(-34, -12),
+        size: rand(1.6, 3.6),
+        alpha: rand(0.35, 0.85),
+        hue: Math.random() > 0.35 ? 'sun' : 'cyan',
         phase: rand(0, Math.PI * 2),
       });
     }
@@ -936,34 +1018,96 @@
   // --------------------------------------------------------------------------
   function updateBackground(dt) {
     const bg = gameState.background;
-    const dilationFactor = gameState.dilation.active ? 0.52 : 1;
+    const dilationFactor = gameState.dilation.active ? 0.45 : 1;
 
+    // Floating fantasy cloud factories gently drift and puff cartoon steam clouds
     for (let i = 0; i < bg.foundries.length; i++) {
       const f = bg.foundries[i];
       f.x -= f.speed * dt * dilationFactor;
-      f.glowPhase += dt * 1.8;
-      if (f.x + f.w < -120) {
-        f.x = view.width + rand(60, 180);
-        f.yOffset = rand(0.58, 0.72);
+      f.bobPhase += dt * f.bobSpeed * dilationFactor;
+      f.gearAngle += dt * 0.85 * f.gearDir * dilationFactor;
+
+      if (f.x + f.w * 0.85 < -110) {
+        f.x = view.width + f.w * 0.75 + 60;
+      }
+
+      // Emit fluffy rising cartoon smoke puffs from stacks
+      f.smokeTimer -= dt * dilationFactor;
+      if (f.smokeTimer <= 0 && bg.smokePuffs.length < 48) {
+        f.smokeTimer = rand(0.42, 0.78);
+        const stackIndex = Math.floor(Math.random() * f.stacks);
+        const baseY = view.height * f.yNorm + Math.sin(f.bobPhase) * 6;
+        const sx =
+          f.x -
+          f.w * 0.24 +
+          (f.stacks > 1 ? (stackIndex / (f.stacks - 1)) * (f.w * 0.48) : f.w * 0.24);
+        const sy = baseY - f.h * 0.86;
+        bg.smokePuffs.push({
+          x: sx,
+          y: sy,
+          vx: rand(-18, -6),
+          vy: rand(-34, -20),
+          r: rand(7, 12) * f.scale,
+          grow: rand(10, 16),
+          life: rand(1.9, 3.0),
+          maxLife: 3.0,
+        });
       }
     }
 
+    // Update rising cartoon smoke puffs
+    for (let i = bg.smokePuffs.length - 1; i >= 0; i--) {
+      const sp = bg.smokePuffs[i];
+      sp.life -= dt * dilationFactor;
+      if (sp.life <= 0) {
+        bg.smokePuffs.splice(i, 1);
+        continue;
+      }
+      sp.x += sp.vx * dt * dilationFactor;
+      sp.y += sp.vy * dt * dilationFactor;
+      sp.r += sp.grow * dt * dilationFactor;
+    }
+
+    // Mini drifting sky-blimps
+    for (let i = 0; i < bg.airships.length; i++) {
+      const a = bg.airships[i];
+      a.x += a.speed * dt * dilationFactor;
+      a.bobPhase += dt * 1.3 * dilationFactor;
+      if (a.x > view.width + 110) {
+        a.x = -110;
+      }
+    }
+
+    // Soaring cartoon birds
+    for (let i = 0; i < bg.birds.length; i++) {
+      const b = bg.birds[i];
+      b.x += b.speed * dt * dilationFactor;
+      b.flapPhase += dt * b.flapSpeed * dilationFactor;
+      if (b.x > view.width + 40) {
+        b.x = -40;
+        b.yNorm = rand(0.11, 0.40);
+      }
+    }
+
+    // Parallax fluffy clouds
     for (let i = 0; i < bg.clouds.length; i++) {
       const c = bg.clouds[i];
       c.x -= c.speed * dt * dilationFactor;
-      if (c.x + c.rx * 1.4 < -120) {
-        c.x = view.width + c.rx * 1.3 + rand(40, 160);
+      c.bobPhase += dt * 0.65 * dilationFactor;
+      if (c.x + c.rx * 1.3 < -120) {
+        c.x = view.width + c.rx * 1.2 + rand(25, 110);
       }
     }
 
+    // Sunlit airy sparkles
     for (let i = 0; i < bg.embers.length; i++) {
       const e = bg.embers[i];
       const slow = isInsideDilation(e.x, e.y) ? 0.28 : 1;
-      e.x += (e.vx + Math.sin(gameState.time * 1.7 + e.phase) * 14) * dt * slow;
+      e.x += (e.vx + Math.sin(gameState.time * 1.4 + e.phase) * 14) * dt * slow;
       e.y += e.vy * dt * slow;
       if (e.y < -16 || e.x < -20 || e.x > view.width + 20) {
         e.x = Math.random() * view.width;
-        e.y = view.height + rand(6, 24);
+        e.y = view.height + rand(4, 20);
       }
     }
   }
@@ -1476,83 +1620,456 @@
   }
 
   // --------------------------------------------------------------------------
-  // 13. RENDERING PIPELINE
+  // 13. CARTOON 2D RENDERING PIPELINE
   // --------------------------------------------------------------------------
   function drawSkyAndStars() {
     const w = view.width;
     const h = view.height;
 
+    // Vibrant sunlit cartoon blue sky gradient
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#0f1a2b');
-    grad.addColorStop(0.42, '#1d344c');
-    grad.addColorStop(0.74, '#363b4c');
-    grad.addColorStop(0.92, '#694037');
-    grad.addColorStop(1, '#8c4c34');
+    grad.addColorStop(0, '#1e88e5');
+    grad.addColorStop(0.32, '#42b6f5');
+    grad.addColorStop(0.66, '#87dcff');
+    grad.addColorStop(0.88, '#d4f4ff');
+    grad.addColorStop(1, '#fff6d4');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle warm sun/forge glow near lower horizon
-    const glow = ctx.createRadialGradient(w * 0.5, h * 0.96, 10, w * 0.5, h * 0.96, Math.max(w, h) * 0.58);
-    glow.addColorStop(0, 'rgba(255, 166, 84, 0.30)');
-    glow.addColorStop(0.45, 'rgba(255, 118, 62, 0.12)');
-    glow.addColorStop(1, 'rgba(255, 118, 62, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
+    // Radiant cartoon sun in upper-right sky
+    const sunX = w * 0.80;
+    const sunY = h * 0.20;
+    const sunR = Math.min(w, h) * 0.088;
 
-    // Twinkling high-altitude stars
-    const stars = gameState.background.stars;
-    for (let i = 0; i < stars.length; i++) {
-      const s = stars[i];
-      const alpha = 0.28 + 0.35 * Math.sin(gameState.time * s.speed + s.phase);
-      ctx.fillStyle = `rgba(220, 238, 255, ${alpha.toFixed(3)})`;
+    // Slowly rotating sunlit god-rays fanning across the sky
+    ctx.save();
+    ctx.translate(sunX, sunY);
+    ctx.rotate(gameState.time * 0.045);
+    const rayCount = 12;
+    const rayLen = Math.max(w, h) * 1.25;
+    for (let i = 0; i < rayCount; i++) {
+      const a0 = (i / rayCount) * Math.PI * 2;
+      const a1 = a0 + (Math.PI / rayCount) * 0.56;
+      const rayGrad = ctx.createRadialGradient(0, 0, sunR * 0.6, 0, 0, rayLen * 0.65);
+      rayGrad.addColorStop(0, 'rgba(255, 248, 196, 0.30)');
+      rayGrad.addColorStop(0.5, 'rgba(255, 245, 190, 0.10)');
+      rayGrad.addColorStop(1, 'rgba(255, 245, 190, 0)');
+      ctx.fillStyle = rayGrad;
       ctx.beginPath();
-      ctx.arc(s.x * w, s.y * h, s.size, 0, Math.PI * 2);
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rayLen, a0, a1);
+      ctx.closePath();
       ctx.fill();
+    }
+    ctx.restore();
+
+    // Soft outer halo glow
+    const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 3.8);
+    halo.addColorStop(0, 'rgba(255, 250, 200, 0.82)');
+    halo.addColorStop(0.28, 'rgba(255, 224, 125, 0.42)');
+    halo.addColorStop(0.65, 'rgba(255, 232, 160, 0.12)');
+    halo.addColorStop(1, 'rgba(255, 232, 160, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR * 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp cel-shaded cartoon sun disc
+    ctx.save();
+    ctx.fillStyle = '#ffe169';
+    ctx.strokeStyle = 'rgba(255, 195, 72, 0.65)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bright solar core
+    ctx.fillStyle = '#fff9d6';
+    ctx.beginPath();
+    ctx.arc(sunX - sunR * 0.12, sunY - sunR * 0.12, sunR * 0.70, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle twinkling sunlit sky sparkles
+    const sparkles = gameState.background.sparkles;
+    for (let i = 0; i < sparkles.length; i++) {
+      const s = sparkles[i];
+      const alpha = 0.25 + 0.48 * Math.max(0, Math.sin(gameState.time * s.speed + s.phase));
+      if (alpha < 0.08) continue;
+      const sx = s.x * w;
+      const sy = s.y * h;
+      const sz = s.size;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sz);
+      ctx.lineTo(sx + sz * 0.32, sy - sz * 0.32);
+      ctx.lineTo(sx + sz, sy);
+      ctx.lineTo(sx + sz * 0.32, sy + sz * 0.32);
+      ctx.lineTo(sx, sy + sz);
+      ctx.lineTo(sx - sz * 0.32, sy + sz * 0.32);
+      ctx.lineTo(sx - sz, sy);
+      ctx.lineTo(sx - sz * 0.32, sy - sz * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
   }
 
+  function drawMountains() {
+    const w = view.width;
+    const h = view.height;
+    const ranges = gameState.background.mountains;
+
+    for (let r = 0; r < ranges.length; r++) {
+      const range = ranges[r];
+      const pts = range.pts;
+      if (pts.length < 2) continue;
+
+      // Main silhouette with rounded smooth cartoon peaks
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-10, h + 10);
+      ctx.lineTo(-10, pts[0].y * h);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const mx = ((p0.t + p1.t) * 0.5) * w;
+        const my = ((p0.y + p1.y) * 0.5) * h;
+        ctx.quadraticCurveTo(p0.t * w, p0.y * h, mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(w + 10, last.y * h);
+      ctx.lineTo(w + 10, h + 10);
+      ctx.closePath();
+      ctx.fillStyle = range.fill;
+      ctx.fill();
+
+      // Subtle crisp cartoon ridge outline
+      ctx.strokeStyle = range.outline;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Clip inside mountain body to draw cel-shaded shadow slopes & snow caps
+      ctx.clip();
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const prev = pts[i - 1];
+        const next = pts[i + 1];
+        if (p.y < prev.y && p.y < next.y) {
+          const px = p.t * w;
+          const py = p.y * h;
+          const leftSlopeX = ((p.t + prev.t) * 0.5) * w;
+          const leftSlopeY = ((p.y + prev.y) * 0.5) * h + 85;
+
+          // Left-facing shaded slope (sun is on the right)
+          ctx.fillStyle = range.shade;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(leftSlopeX - 24, leftSlopeY + 40);
+          ctx.lineTo(px + 10, h);
+          ctx.closePath();
+          ctx.fill();
+
+          // Stylized rounded cartoon snow cap
+          if (range.snow && p.hasSnow) {
+            ctx.fillStyle = range.snow;
+            ctx.beginPath();
+            ctx.moveTo(px, py - 2);
+            ctx.lineTo(px + 34, py + 42);
+            ctx.quadraticCurveTo(px + 14, py + 32, px + 2, py + 46);
+            ctx.quadraticCurveTo(px - 10, py + 30, px - 28, py + 38);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // Soft sunlit atmospheric mist along mountain bases
+    const mist = ctx.createLinearGradient(0, h * 0.72, 0, h * 0.96);
+    mist.addColorStop(0, 'rgba(218, 245, 255, 0)');
+    mist.addColorStop(0.65, 'rgba(235, 250, 255, 0.36)');
+    mist.addColorStop(1, 'rgba(255, 250, 232, 0.55)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, h * 0.72, w, h * 0.28);
+  }
+
+  function drawBirdsAndAirships() {
+    // Expressive flapping cartoon birds
+    const birds = gameState.background.birds;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(46, 90, 134, 0.62)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < birds.length; i++) {
+      const b = birds[i];
+      const by = b.yNorm * view.height + Math.sin(b.flapPhase * 0.5) * 4;
+      const flap = Math.sin(b.flapPhase) * b.size * 0.52;
+      ctx.beginPath();
+      ctx.moveTo(b.x - b.size, by + flap);
+      ctx.quadraticCurveTo(b.x - b.size * 0.45, by - b.size * 0.38, b.x, by);
+      ctx.quadraticCurveTo(b.x + b.size * 0.45, by - b.size * 0.38, b.x + b.size, by + flap);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Cute miniature sky-blimps carrying cloud-foundry supplies
+    const ships = gameState.background.airships;
+    for (let i = 0; i < ships.length; i++) {
+      const a = ships[i];
+      const ay = a.yNorm * view.height + Math.sin(a.bobPhase) * 7;
+      ctx.save();
+      ctx.translate(a.x, ay);
+      ctx.scale(a.scale, a.scale);
+
+      // Tail fin
+      ctx.fillStyle = '#4f6d8f';
+      ctx.strokeStyle = '#2c4866';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-26, -2);
+      ctx.lineTo(-40, -14);
+      ctx.lineTo(-36, 0);
+      ctx.lineTo(-40, 12);
+      ctx.lineTo(-26, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Balloon body
+      ctx.fillStyle = a.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 32, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream stripe
+      ctx.fillStyle = '#fff8e2';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 28, 6.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gloss highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(6, -7.5, 16, 3.8, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gondola cables & basket
+      ctx.strokeStyle = '#3b4e63';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 15);
+      ctx.lineTo(-7, 24);
+      ctx.moveTo(8, 15);
+      ctx.lineTo(7, 24);
+      ctx.stroke();
+
+      ctx.fillStyle = '#9c663d';
+      ctx.beginPath();
+      ctx.roundRect(-10, 23, 20, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  function drawCartoonGear(x, y, radius, teeth, angle, fill, stroke) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const a = (i / (teeth * 2)) * Math.PI * 2;
+      const r = i % 2 === 0 ? radius : radius * 0.72;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff3cf';
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawDistantFoundries() {
-    const foundries = gameState.background.foundries;
+    const bg = gameState.background;
+
+    // 1. Rising cartoon smoke puffs behind the stacks
+    for (let i = 0; i < bg.smokePuffs.length; i++) {
+      const sp = bg.smokePuffs[i];
+      const alpha = clamp(sp.life / sp.maxLife, 0, 1) * 0.85;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(118, 172, 214, 0.36)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Colorful floating fantasy cloud factories perched on fluffy clouds
+    const palettes = {
+      cream: { wall: '#fff3db', shade: '#ecd5b0', roof: '#4e8db8', dome: '#e39a4b', trim: '#c9823c' },
+      gold: { wall: '#ffefc7', shade: '#edd093', roof: '#d97254', dome: '#f2b84b', trim: '#b8762c' },
+      coral: { wall: '#ffe9de', shade: '#ebc5b5', roof: '#3c96a8', dome: '#f0925b', trim: '#b55e3c' },
+    };
+
+    const foundries = bg.foundries;
     for (let i = 0; i < foundries.length; i++) {
       const f = foundries[i];
-      const baseY = view.height * f.yOffset;
+      const pal = palettes[f.palette] || palettes.cream;
+      const baseY = view.height * f.yNorm + Math.sin(f.bobPhase) * 6;
+      const w = f.w;
+      const h = f.h;
+      const outline = '#3d5873';
+
       ctx.save();
       ctx.translate(f.x, baseY);
 
-      // Silhouette body
-      ctx.fillStyle = 'rgba(18, 29, 44, 0.72)';
+      // Spinning golden gear on left side & windmill gear on right
+      drawCartoonGear(-w * 0.44, -h * 0.28, 22 * f.scale, 8, f.gearAngle, '#f0b84e', outline);
+      drawCartoonGear(w * 0.46, -h * 0.38, 16 * f.scale, 6, -f.gearAngle * 1.25, '#59d2f2', outline);
+
+      // Candy-striped brass smokestacks
+      for (let s = 0; s < f.stacks; s++) {
+        const sx = -w * 0.24 + (f.stacks > 1 ? (s / (f.stacks - 1)) * (w * 0.48) : w * 0.24);
+        const sh = h * (0.42 + (s % 2) * 0.16);
+        const sw = 16 * f.scale;
+
+        ctx.fillStyle = '#cf8d48';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(sx - sw * 0.5, -h * 0.44 - sh, sw, sh + 8, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Cream decorative stripe
+        ctx.fillStyle = '#fff5de';
+        ctx.fillRect(sx - sw * 0.5 + 1.5, -h * 0.44 - sh + 10 * f.scale, sw - 3, 6 * f.scale);
+
+        // Flared chimney cap
+        ctx.fillStyle = '#f2c15c';
+        ctx.beginPath();
+        ctx.roundRect(sx - sw * 0.68, -h * 0.44 - sh - 5, sw * 1.36, 7 * f.scale, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Main cozy fantasy factory hall
+      ctx.fillStyle = pal.wall;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.roundRect(0, -f.h * 0.42, f.w, f.h * 0.55, 6);
+      ctx.roundRect(-w * 0.42, -h * 0.48, w * 0.84, h * 0.54, 12 * f.scale);
+      ctx.fill();
+      ctx.stroke();
+
+      // Right sunlit highlight strip & left shadow panel
+      ctx.fillStyle = pal.shade;
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.42, -h * 0.48, w * 0.22, h * 0.54, [12 * f.scale, 0, 0, 12 * f.scale]);
       ctx.fill();
 
-      // Tapered underside keel
+      // Sloped storybook roof
+      ctx.fillStyle = pal.roof;
       ctx.beginPath();
-      ctx.moveTo(f.w * 0.12, f.h * 0.12);
-      ctx.lineTo(f.w * 0.88, f.h * 0.12);
-      ctx.lineTo(f.w * 0.68, f.h * 0.36);
-      ctx.lineTo(f.w * 0.32, f.h * 0.36);
+      ctx.roundRect(-w * 0.46, -h * 0.56, w * 0.92, h * 0.16, 8 * f.scale);
+      ctx.fill();
+      ctx.stroke();
+
+      // Central brass copper dome
+      ctx.fillStyle = pal.dome;
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.54, w * 0.18, Math.PI, 0);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
-      // Smokestacks
-      for (let s = 0; s < f.stacks; s++) {
-        const sx = f.w * (0.2 + s * (0.6 / Math.max(1, f.stacks - 1))) - 7;
-        const sh = f.h * (0.48 + (s % 2) * 0.18);
-        ctx.fillStyle = 'rgba(22, 34, 52, 0.78)';
-        ctx.fillRect(sx, -f.h * 0.42 - sh, 14, sh + 4);
+      // Glowing cerulean Aether Crystal spire crowning the dome
+      ctx.save();
+      ctx.fillStyle = '#4ee8ff';
+      ctx.shadowColor = '#4ee8ff';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.92);
+      ctx.lineTo(9 * f.scale, -h * 0.72);
+      ctx.lineTo(0, -h * 0.64);
+      ctx.lineTo(-9 * f.scale, -h * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#2a6f91';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
 
-        // Warm rim glow on stack lip
-        const pulse = 0.35 + 0.25 * Math.sin(f.glowPhase + s);
-        ctx.fillStyle = `rgba(255, 160, 74, ${pulse.toFixed(3)})`;
-        ctx.fillRect(sx + 1, -f.h * 0.42 - sh - 2, 12, 3);
+      // Arched glowing warm factory windows
+      const winCount = 3;
+      for (let k = 0; k < winCount; k++) {
+        const wx = -w * 0.24 + k * (w * 0.24);
+        const wy = -h * 0.22;
+        const ww = 16 * f.scale;
+        const wh = 22 * f.scale;
+        ctx.fillStyle = k === 1 ? '#57e3ff' : '#ffd86b';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(wx, wy, ww * 0.5, Math.PI, 0);
+        ctx.lineTo(wx + ww * 0.5, wy + wh * 0.55);
+        ctx.lineTo(wx - ww * 0.5, wy + wh * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       }
 
-      // Furnace vent windows
-      const ventPulse = 0.35 + 0.25 * Math.sin(f.glowPhase * 1.4);
-      ctx.fillStyle = `rgba(255, 174, 88, ${ventPulse.toFixed(3)})`;
-      for (let v = 0; v < 4; v++) {
-        ctx.fillRect(f.w * 0.16 + v * (f.w * 0.18), -f.h * 0.22, f.w * 0.08, 6);
+      // Big fluffy cel-shaded cloud pedestal supporting the fantasy factory
+      const puffs = [
+        { ox: -0.44, oy: 0.14, r: 0.24 },
+        { ox: -0.22, oy: 0.08, r: 0.30 },
+        { ox: 0.02, oy: 0.14, r: 0.32 },
+        { ox: 0.26, oy: 0.08, r: 0.29 },
+        { ox: 0.45, oy: 0.14, r: 0.23 },
+      ];
+      // Shadow underside
+      ctx.fillStyle = '#c4e6fa';
+      for (let p = 0; p < puffs.length; p++) {
+        const pf = puffs[p];
+        ctx.beginPath();
+        ctx.arc(pf.ox * w, pf.oy * h + 10 * f.scale, pf.r * w * 0.62, 0, Math.PI * 2);
+        ctx.fill();
       }
+      // Crisp bright white cloud body
+      ctx.fillStyle = '#ffffff';
+      for (let p = 0; p < puffs.length; p++) {
+        const pf = puffs[p];
+        ctx.beginPath();
+        ctx.arc(pf.ox * w, pf.oy * h, pf.r * w * 0.60, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Soft cloud outline rim
+      ctx.strokeStyle = 'rgba(72, 134, 184, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, h * 0.14, w * 0.52, Math.PI * 0.08, Math.PI * 0.92);
+      ctx.stroke();
 
       ctx.restore();
     }
@@ -1563,34 +2080,36 @@
     for (let i = 0; i < clouds.length; i++) {
       const c = clouds[i];
       if (c.layer !== layerFilter) continue;
-      const cy = c.yNorm * view.height;
+      const cy = c.yNorm * view.height + Math.sin(c.bobPhase) * (layerFilter === 2 ? 2 : 5);
 
-      // Cloud body (cool slate top)
       ctx.save();
-      ctx.fillStyle =
-        layerFilter === 0
-          ? `rgba(46, 68, 92, ${c.alpha})`
-          : layerFilter === 1
-          ? `rgba(58, 72, 92, ${c.alpha})`
-          : `rgba(74, 56, 62, ${c.alpha})`;
+      ctx.globalAlpha = c.alpha;
 
+      // Pastel sky-blue cartoon shadow belly
+      ctx.fillStyle = layerFilter === 0 ? '#d8f1ff' : layerFilter === 1 ? '#cbe9fb' : '#bfe3fa';
       for (let p = 0; p < c.puffs.length; p++) {
         const pf = c.puffs[p];
         ctx.beginPath();
-        ctx.ellipse(c.x + pf.ox * c.rx, cy + pf.oy * c.ry, c.rx * pf.s * 0.6, c.ry * pf.s, 0, 0, Math.PI * 2);
+        ctx.arc(c.x + pf.ox * c.rx, cy + pf.oy * c.ry + 6, pf.r * c.rx * 0.62, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Furnace amber underlit belly
-      ctx.fillStyle =
-        layerFilter === 2
-          ? 'rgba(255, 146, 72, 0.22)'
-          : layerFilter === 1
-          ? 'rgba(255, 152, 82, 0.11)'
-          : 'rgba(130, 175, 215, 0.06)';
+      // Bright sunlit cream-white top puffs
+      ctx.fillStyle = layerFilter === 2 ? '#fffef9' : '#ffffff';
+      for (let p = 0; p < c.puffs.length; p++) {
+        const pf = c.puffs[p];
+        ctx.beginPath();
+        ctx.arc(c.x + pf.ox * c.rx, cy + pf.oy * c.ry, pf.r * c.rx * 0.60, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle cel-outline below cloud base
+      ctx.strokeStyle = 'rgba(72, 134, 184, 0.22)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(c.x, cy + c.ry * 0.42, c.rx * 0.78, c.ry * 0.34, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.ellipse(c.x + c.rx * 0.04, cy + c.ry * 0.36, c.rx * 0.68, c.ry * 0.22, 0, 0.12, Math.PI - 0.12);
+      ctx.stroke();
+
       ctx.restore();
     }
   }
@@ -1601,9 +2120,11 @@
       const e = embers[i];
       const inside = isInsideDilation(e.x, e.y);
       ctx.fillStyle =
-        inside || e.hue === 'cyan'
-          ? `rgba(92, 230, 255, ${(e.alpha * (inside ? 0.9 : 0.45)).toFixed(3)})`
-          : `rgba(255, 178, 96, ${e.alpha.toFixed(3)})`;
+        inside
+          ? `rgba(48, 224, 255, ${(e.alpha * 0.95).toFixed(3)})`
+          : e.hue === 'cyan'
+          ? `rgba(255, 255, 255, ${(e.alpha * 0.85).toFixed(3)})`
+          : `rgba(255, 232, 128, ${(e.alpha * 0.9).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(e.x, e.y, inside ? e.size * 1.35 : e.size, 0, Math.PI * 2);
       ctx.fill();
@@ -1622,16 +2143,16 @@
     ctx.arc(pl.x, pl.y, d.radius, 0, Math.PI * 2);
     ctx.clip();
 
-    // Translucent cyan-teal atmospheric tint
+    // Translucent magical sapphire-cyan atmospheric tint (crisp on bright sky)
     const fill = ctx.createRadialGradient(pl.x, pl.y, d.radius * 0.1, pl.x, pl.y, d.radius);
-    fill.addColorStop(0, `rgba(92, 230, 255, ${(0.06 * d.alpha).toFixed(3)})`);
-    fill.addColorStop(0.75, `rgba(60, 195, 240, ${(0.14 * d.alpha).toFixed(3)})`);
-    fill.addColorStop(1, `rgba(255, 209, 102, ${(0.22 * d.alpha).toFixed(3)})`);
+    fill.addColorStop(0, `rgba(18, 92, 168, ${(0.14 * d.alpha).toFixed(3)})`);
+    fill.addColorStop(0.75, `rgba(16, 130, 200, ${(0.24 * d.alpha).toFixed(3)})`);
+    fill.addColorStop(1, `rgba(255, 214, 102, ${(0.28 * d.alpha).toFixed(3)})`);
     ctx.fillStyle = fill;
     ctx.fillRect(pl.x - d.radius, pl.y - d.radius, d.radius * 2, d.radius * 2);
 
     // Subtle blueprint coordinate grid revealed inside dilation lens
-    ctx.strokeStyle = `rgba(110, 235, 255, ${(0.14 * d.alpha).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.28 * d.alpha).toFixed(3)})`;
     ctx.lineWidth = 1;
     const step = 36;
     const startX = Math.floor((pl.x - d.radius) / step) * step;
@@ -1695,10 +2216,12 @@
       ctx.translate(ing.x, ing.y + bob);
       ctx.rotate(Math.sin(ing.phase * 0.6) * 0.2);
 
-      // Halo glow
+      // Halo glow & crisp cartoon diamond outline
       ctx.shadowColor = '#ffd166';
-      ctx.shadowBlur = 14;
-      ctx.fillStyle = '#ffe59a';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#ffd659';
+      ctx.strokeStyle = '#6b4416';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, -12);
       ctx.lineTo(10, 0);
@@ -1706,6 +2229,8 @@
       ctx.lineTo(-10, 0);
       ctx.closePath();
       ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.stroke();
 
       // Inner cerulean core
       ctx.shadowBlur = 0;
@@ -1748,15 +2273,18 @@
       if (en.type === 'cinder') {
         const pulse = 1 + Math.sin(en.phase) * 0.08;
         ctx.scale(pulse, pulse);
-        ctx.shadowColor = en.dilated ? '#5ce6ff' : '#ff7b3a';
-        ctx.shadowBlur = 14;
-        ctx.fillStyle = flash ? '#ffffff' : en.dilated ? '#63dcff' : '#ff7b3a';
+        ctx.shadowColor = en.dilated ? '#16a8e8' : '#ff6b2b';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = flash ? '#ffffff' : en.dilated ? '#38ccff' : '#ff6b2b';
+        ctx.strokeStyle = '#2d1c22';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.arc(0, 0, en.radius, 0, Math.PI * 2);
         ctx.fill();
-
         ctx.shadowBlur = 0;
-        ctx.fillStyle = flash ? '#ffffff' : '#ffe39f';
+        ctx.stroke();
+
+        ctx.fillStyle = flash ? '#ffffff' : '#ffe380';
         ctx.beginPath();
         ctx.arc(0, 0, en.radius * 0.48, 0, Math.PI * 2);
         ctx.fill();
@@ -1777,8 +2305,11 @@
 
         const ang = Math.atan2(pl.y - en.y, pl.x - en.x);
         ctx.rotate(ang);
-        // Brass wings
-        ctx.fillStyle = flash ? '#ffffff' : '#b7894f';
+        // Brass wings with cartoon outline
+        ctx.fillStyle = flash ? '#ffffff' : '#d49a45';
+        ctx.strokeStyle = '#24364a';
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = 'round';
         ctx.beginPath();
         ctx.moveTo(-6, -24);
         ctx.lineTo(8, -10);
@@ -1788,12 +2319,14 @@
         ctx.lineTo(-16, -12);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
 
         // Dark iron core
-        ctx.fillStyle = flash ? '#ffffff' : '#2a3444';
+        ctx.fillStyle = flash ? '#ffffff' : '#31455e';
         ctx.beginPath();
         ctx.arc(0, 0, 14, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
         // Glowing eye
         ctx.shadowColor = en.dilated ? '#5ce6ff' : '#ff5f4c';
@@ -1811,6 +2344,9 @@
         ctx.lineWidth = 2.6;
 
         // Octagonal riveted cloud mine
+        ctx.fillStyle = flash ? '#ffffff' : '#4a5f78';
+        ctx.strokeStyle = en.dilated ? '#38ccff' : '#223244';
+        ctx.lineWidth = 3;
         ctx.beginPath();
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * Math.PI * 2;
@@ -1822,18 +2358,26 @@
         ctx.fill();
         ctx.stroke();
 
+        // Brass rim accent
+        ctx.strokeStyle = en.dilated ? '#9ef0ff' : '#ffd166';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
         // Inner molten fissure
         ctx.shadowBlur = 0;
-        ctx.fillStyle = en.dilated ? '#7cebff' : '#ff9a44';
+        ctx.fillStyle = en.dilated ? '#5ce6ff' : '#ff8c3a';
         ctx.beginPath();
         ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
         ctx.fill();
       } else if (en.type === 'siphon') {
         const ang = Math.atan2(en.vy, en.vx);
         ctx.rotate(ang);
-        ctx.shadowColor = en.dilated ? '#5ce6ff' : '#ff6259';
-        ctx.shadowBlur = 12;
-        ctx.fillStyle = flash ? '#ffffff' : en.dilated ? '#63dcff' : '#ff6259';
+        ctx.shadowColor = en.dilated ? '#16a8e8' : '#ff4d42';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = flash ? '#ffffff' : en.dilated ? '#38ccff' : '#ff4d42';
+        ctx.strokeStyle = '#2a1b24';
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = 'round';
         ctx.beginPath();
         ctx.moveTo(19, 0);
         ctx.lineTo(-14, -10);
@@ -1841,6 +2385,8 @@
         ctx.lineTo(-14, 10);
         ctx.closePath();
         ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.stroke();
       }
 
       ctx.restore();
@@ -1856,14 +2402,18 @@
       ctx.translate(b.x, b.y);
       ctx.rotate(b.angle);
       ctx.shadowColor = '#ffd166';
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = '#fff1be';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#ffe97d';
+      ctx.strokeStyle = '#223850';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.roundRect(-10, -2.6, 20, 5.2, 3);
+      ctx.roundRect(-10, -3.2, 20, 6.4, 3.2);
       ctx.fill();
-      ctx.fillStyle = '#5ce6ff';
+      ctx.shadowBlur = 0;
+      ctx.stroke();
+      ctx.fillStyle = '#2fd6ff';
       ctx.beginPath();
-      ctx.arc(7, 0, 2.2, 0, Math.PI * 2);
+      ctx.arc(6.5, 0, 2.3, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -1875,16 +2425,19 @@
       ctx.save();
       ctx.translate(b.x, b.y);
       const r = b.dilated ? b.radius * 1.35 : b.radius;
-      ctx.shadowColor = b.dilated ? '#5ce6ff' : '#ff5f4c';
-      ctx.shadowBlur = b.dilated ? 14 : 10;
-      ctx.fillStyle = b.dilated ? '#5ce6ff' : '#ff6b4a';
+      ctx.shadowColor = b.dilated ? '#16a8e8' : '#ff4d3b';
+      ctx.shadowBlur = b.dilated ? 12 : 8;
+      ctx.fillStyle = b.dilated ? '#38ccff' : '#ff553b';
+      ctx.strokeStyle = '#2a1c22';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
+      ctx.stroke();
       ctx.fillStyle = '#fff5d9';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -1915,30 +2468,32 @@
     ctx.closePath();
     ctx.fill();
 
-    // Swept brass skiff wings
-    ctx.fillStyle = '#d4a45c';
-    ctx.strokeStyle = '#ffebc2';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, -18);
-    ctx.lineTo(18, 12);
-    ctx.lineTo(7, 9);
-    ctx.lineTo(0, 15);
-    ctx.lineTo(-7, 9);
-    ctx.lineTo(-18, 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+      // Swept brass skiff wings with crisp cartoon outline
+      ctx.fillStyle = '#f0b84e';
+      ctx.strokeStyle = '#1c344f';
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.lineTo(18, 12);
+      ctx.lineTo(7, 9);
+      ctx.lineTo(0, 15);
+      ctx.lineTo(-7, 9);
+      ctx.lineTo(-18, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
-    // Center hull
-    ctx.fillStyle = '#26384e';
-    ctx.beginPath();
-    ctx.moveTo(0, -15);
-    ctx.lineTo(7, 7);
-    ctx.lineTo(0, 11);
-    ctx.lineTo(-7, 7);
-    ctx.closePath();
-    ctx.fill();
+      // Center hull
+      ctx.fillStyle = '#264363';
+      ctx.beginPath();
+      ctx.moveTo(0, -15);
+      ctx.lineTo(7, 7);
+      ctx.lineTo(0, 11);
+      ctx.lineTo(-7, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
     // Luminous dilation core cockpit
     ctx.shadowColor = '#5ce6ff';
@@ -2002,9 +2557,9 @@
   function drawVignette() {
     const w = view.width;
     const h = view.height;
-    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.34, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vig.addColorStop(1, gameState.dilation.active ? 'rgba(6, 22, 36, 0.52)' : 'rgba(8, 12, 22, 0.44)');
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.42, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+    vig.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    vig.addColorStop(1, gameState.dilation.active ? 'rgba(18, 92, 168, 0.34)' : 'rgba(28, 102, 172, 0.22)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
   }
@@ -2020,6 +2575,8 @@
 
     drawSkyAndStars();
     drawClouds(0);
+    drawMountains();
+    drawBirdsAndAirships();
     drawDistantFoundries();
     drawClouds(1);
     drawEmbers();
@@ -2032,7 +2589,7 @@
     drawPlayer();
     drawRingsParticlesAndText();
 
-    // Foreground cloud wisp strip
+    // Soft foreground cloud sea framing the bottom edge
     drawClouds(2);
     drawVignette();
 
