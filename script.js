@@ -168,6 +168,8 @@
     muted: false,
     dilationGain: null,
     dilationOsc: null,
+    bgmTimer: null,
+    bgmStep: 0,
 
     ensure() {
       if (this.muted) return null;
@@ -192,6 +194,11 @@
       dom.iconSoundOff.classList.toggle('hidden', !this.muted);
       if (this.muted && this.dilationGain && this.ctx) {
         this.dilationGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      }
+      if (this.muted) {
+        this.stopMusic();
+      } else if (gameState.phase === 'playing') {
+        this.startMusic();
       }
     },
 
@@ -270,6 +277,37 @@
     playEnergyDenied() {
       this.playTone({ type: 'sawtooth', freq: 170, endFreq: 120, duration: 0.12, gain: 0.045 });
       this.playTone({ type: 'sawtooth', freq: 150, endFreq: 105, duration: 0.12, gain: 0.04, delay: 0.09 });
+    },
+
+    playButtonClick() {
+      this.playTone({ type: 'triangle', freq: 540, endFreq: 760, duration: 0.06, gain: 0.04 });
+    },
+
+    startMusic() {
+      if (this.muted || this.bgmTimer !== null) return;
+      const ac = this.ensure();
+      if (!ac) return;
+      // Whimsical sky-foundry pentatonic arpeggio loop (C5, E5, G5, A5, D5, E5, G5, B5)
+      const notes = [523.25, 659.25, 783.99, 880.0, 587.33, 659.25, 783.99, 987.77];
+      const bass = [130.81, 130.81, 164.81, 164.81, 146.83, 146.83, 196.0, 196.0];
+      const tick = () => {
+        if (this.muted || gameState.phase !== 'playing') return;
+        const idx = this.bgmStep % notes.length;
+        this.playTone({ type: 'sine', freq: notes[idx], duration: 0.28, gain: 0.022 });
+        if (idx % 2 === 0) {
+          this.playTone({ type: 'triangle', freq: bass[idx], duration: 0.48, gain: 0.024 });
+        }
+        this.bgmStep += 1;
+      };
+      tick();
+      this.bgmTimer = window.setInterval(tick, 340);
+    },
+
+    stopMusic() {
+      if (this.bgmTimer !== null) {
+        window.clearInterval(this.bgmTimer);
+        this.bgmTimer = null;
+      }
     },
 
     playJump() {
@@ -852,6 +890,7 @@
     syncOverlays();
     updateHud(true);
     audio.playShiftUp();
+    audio.startMusic();
   }
 
   function computeEnergyEfficiencyBonus(maxBonus) {
@@ -897,6 +936,7 @@
     syncOverlays();
     updateHud(true);
     audio.playShiftUp();
+    audio.startMusic();
   }
 
   function completeTutorial() {
@@ -1049,6 +1089,7 @@
     syncOverlays();
     updateHud(true);
     audio.playShiftUp();
+    audio.startMusic();
   }
 
   function togglePause() {
@@ -1056,10 +1097,12 @@
       gameState.phase = 'paused';
       gameState.dilation.active = false;
       audio.updateDilationHum(false, 0);
+      audio.stopMusic();
       syncOverlays();
     } else if (gameState.phase === 'paused') {
       gameState.phase = 'playing';
       gameState.lastTimestamp = performance.now();
+      audio.startMusic();
       syncOverlays();
     }
   }
@@ -1080,6 +1123,7 @@
     gameState.mode = 'arcade';
     canvas.classList.remove('pointer-cloud');
     audio.updateDilationHum(false, 0);
+    audio.stopMusic();
     syncOverlays();
   }
 
@@ -1087,6 +1131,7 @@
     gameState.phase = 'gameover';
     gameState.dilation.active = false;
     audio.updateDilationHum(false, 0);
+    audio.stopMusic();
 
     if (gameState.score > gameState.bestScore) {
       gameState.bestScore = gameState.score;
@@ -1931,6 +1976,14 @@
       audio.ensure();
       compressSelectedCloud();
     });
+
+    // Tactile click sound for all UI buttons
+    if (typeof document.querySelectorAll === 'function') {
+      const allButtons = document.querySelectorAll('button');
+      for (let i = 0; i < allButtons.length; i++) {
+        allButtons[i].addEventListener('click', () => audio.playButtonClick());
+      }
+    }
   }
 
   // --------------------------------------------------------------------------
