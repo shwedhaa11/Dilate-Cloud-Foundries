@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Dilate Cloud Foundries</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-root" class="game-root">
+    <!-- Full-viewport 2D Arcade Canvas -->
+    <canvas id="game-canvas" width="1280" height="720" aria-label="Dilate Cloud Foundries game canvas"></canvas>
+
+    <!-- Active Gameplay HUD -->
+    <header id="hud" class="hud" aria-hidden="true">
+      <div class="hud-group hud-left">
+        <div class="hud-card score-card">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <div class="hud-subrow">
+          <span class="hud-mini">BEST <strong id="hud-best">0</strong></span>
+          <span id="hud-combo" class="combo-badge hidden">x1</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="shift-pill">
+          <span class="hud-label">SHIFT</span>
+          <span id="hud-shift" class="shift-number">01</span>
+        </div>
+        <div class="progress-track" title="Shift Progress">
+          <div id="hud-shift-bar" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hull-wrap" aria-label="Hull Integrity">
+          <span class="hud-label">HULL</span>
+          <div id="hud-hull" class="hull-pips">
+            <span class="hull-pip active"></span>
+            <span class="hull-pip active"></span>
+            <span class="hull-pip active"></span>
+          </div>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Mute / Unmute (M)">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause Game" title="Pause / Resume (P)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="8" y1="5" x2="8" y2="19"></line>
+              <line x1="16" y1="5" x2="16" y2="19"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bottom Dilation Pressure Gauge -->
+    <div id="gauge-wrap" class="gauge-wrap" aria-hidden="true">
+      <div class="gauge-meta">
+        <span class="hud-label">DILATION PRESSURE</span>
+        <span id="hud-dilation-state" class="dilation-state">READY</span>
+      </div>
+      <div class="gauge-track">
+        <div id="hud-dilation-bar" class="gauge-fill"></div>
+        <div class="gauge-ticks"></div>
+      </div>
+    </div>
+
+    <!-- Title Screen Overlay -->
+    <section id="overlay-title" class="overlay visible" aria-label="Main Menu">
+      <div class="overlay-card title-card">
+        <div class="eyebrow">SKY-FORGE ARCADE</div>
+        <h1 class="game-title">
+          <span class="title-accent">Dilate</span>
+          <span class="title-main">Cloud Foundries</span>
+        </h1>
+        <p class="subtitle">
+          Pilot the forge skiff above the ember decks. Expand your dilation field to slow volatile slag, harvest aether ingots, and shatter storm anvils.
+        </p>
+
+        <div class="cta-row">
+          <button id="btn-start" class="btn-primary" type="button">
+            LAUNCH SKIFF
+          </button>
+        </div>
+
+        <div class="controls-strip">
+          <div class="control-item"><kbd>WASD</kbd> / <kbd>Arrows</kbd> <span>Pilot</span></div>
+          <div class="control-item"><kbd>Click</kbd> / <kbd>F</kbd> <span>Fire</span></div>
+          <div class="control-item"><kbd>Space</kbd> / <kbd>Shift</kbd> <span>Dilate</span></div>
+          <div class="control-item"><kbd>P</kbd> <span>Pause</span></div>
+        </div>
+
+        <div class="best-banner">
+          BEST OUTPUT <strong id="title-best">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="overlay-pause" class="overlay" aria-label="Paused" aria-hidden="true">
+      <div class="overlay-card compact-card">
+        <div class="eyebrow">FORGE HALTED</div>
+        <h2 class="overlay-heading">Paused</h2>
+        <div class="menu-stack">
+          <button id="btn-resume" class="btn-primary" type="button">RESUME</button>
+          <button id="btn-restart-pause" class="btn-secondary" type="button">RESTART SHIFT</button>
+          <button id="btn-title-pause" class="btn-ghost" type="button">RETURN TO TITLE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="overlay-gameover" class="overlay" aria-label="Shift Ended" aria-hidden="true">
+      <div class="overlay-card compact-card">
+        <div class="eyebrow">SKIFF LOST</div>
+        <h2 class="overlay-heading">Foundry Overrun</h2>
+        <div id="new-best-badge" class="new-best-badge hidden">NEW BEST OUTPUT</div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="hud-label">SCORE</span>
+            <strong id="go-score">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">BEST</span>
+            <strong id="go-best">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">SHIFT</span>
+            <strong id="go-shift">01</strong>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">SHATTERED</span>
+            <strong id="go-kills">0</strong>
+          </div>
+        </div>
+
+        <div class="menu-stack">
+          <button id="btn-retry" class="btn-primary" type="button">RE-LAUNCH</button>
+          <button id="btn-title-go" class="btn-ghost" type="button">RETURN TO TITLE</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
