@@ -394,6 +394,7 @@
         enemies: [],
         ingots: [],
         rings: [],
+        driftingClouds: [],
       },
 
       particles: [],
@@ -402,6 +403,7 @@
       spawners: {
         enemyTimer: 0.75,
         ingotTimer: 2.2,
+        cloudTimer: 2.4,
       },
 
       background: {
@@ -667,11 +669,16 @@
     gameState.entities.enemies.length = 0;
     gameState.entities.ingots.length = 0;
     gameState.entities.rings.length = 0;
+    gameState.entities.driftingClouds.length = 0;
     gameState.particles.length = 0;
     gameState.floatingTexts.length = 0;
 
     gameState.spawners.enemyTimer = 0.65;
     gameState.spawners.ingotTimer = 1.8;
+    gameState.spawners.cloudTimer = 3.0;
+
+    // Seed an inviting set of drifting cloud objects across the sky
+    seedInitialDriftingClouds();
 
     // Seed inviting jump-reachable ingots along the cloud deck
     const deckY = getGroundY();
@@ -923,6 +930,97 @@
       phase: rand(0, Math.PI * 2),
       value: 150,
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // 10B. DRIFTING CLOUD OBJECTS (position, size, speed, duration, state)
+  // --------------------------------------------------------------------------
+  let nextDriftingCloudId = 1;
+
+  function createDriftingCloud(options = {}) {
+    const deckY = getGroundY();
+    const width = options.width !== undefined ? options.width : rand(92, 152);
+    const height = options.height !== undefined ? options.height : width * rand(0.32, 0.39);
+    const minX = width * 0.5 + 32;
+    const maxX = Math.max(minX, view.width - width * 0.5 - 32);
+    const minY = Math.max(130, view.height * 0.24);
+    const maxY = Math.max(minY + 40, deckY - 96);
+
+    const x = options.x !== undefined ? clamp(options.x, minX, maxX) : rand(minX, maxX);
+    const y = options.y !== undefined ? clamp(options.y, minY, maxY) : rand(minY, maxY);
+    const duration = options.duration !== undefined ? options.duration : rand(13, 22);
+    const dir = options.dir !== undefined ? options.dir : (Math.random() < 0.5 ? -1 : 1);
+    const speedMag = options.speed !== undefined ? options.speed : rand(14, 34);
+
+    return {
+      id: nextDriftingCloudId++,
+      x,
+      y,
+      baseY: y,
+      width,
+      height,
+      scale: options.instant ? 1 : 0.18,
+      vx: dir * speedMag,
+      vy: 0,
+      bobPhase: rand(0, Math.PI * 2),
+      bobSpeed: rand(1.0, 1.8),
+      bobAmp: rand(4, 9),
+      duration,
+      timeLeft: options.timeLeft !== undefined ? options.timeLeft : duration,
+      age: 0,
+      state: options.instant ? 'drifting' : 'forming', // 'forming' | 'drifting' | 'warning' | 'dispersing' | 'dispersed'
+      alpha: options.instant ? 1 : 0,
+      dilated: false,
+      managedFlash: 0,
+      formDuration: 0.45,
+      disperseDuration: 0.72,
+      disperseProgress: 0,
+      shedTimer: rand(0.2, 0.45),
+      lastScoreAt: -10,
+      puffs: [
+        { ox: -0.34, oy: 0.12, r: rand(0.28, 0.34) },
+        { ox: -0.14, oy: -0.18, r: rand(0.36, 0.42) },
+        { ox: 0.12, oy: -0.22, r: rand(0.38, 0.44) },
+        { ox: 0.34, oy: 0.06, r: rand(0.29, 0.36) },
+      ],
+    };
+  }
+
+  function spawnDriftingCloud(options = {}) {
+    const cloud = createDriftingCloud(options);
+    gameState.entities.driftingClouds.push(cloud);
+    return cloud;
+  }
+
+  function seedInitialDriftingClouds() {
+    const deckY = getGroundY();
+    const presets = [
+      { x: view.width * 0.22, y: Math.max(150, deckY - 125), width: 132, speed: 20, duration: 18, dir: 1 },
+      { x: view.width * 0.50, y: Math.max(150, deckY - 210), width: 148, speed: 16, duration: 22, dir: -1 },
+      { x: view.width * 0.78, y: Math.max(150, deckY - 135), width: 118, speed: 24, duration: 15, dir: -1 },
+      { x: view.width * 0.36, y: Math.max(130, view.height * 0.34), width: 106, speed: 28, duration: 14, dir: 1 },
+      { x: view.width * 0.68, y: Math.max(130, view.height * 0.31), width: 126, speed: 18, duration: 20, dir: -1 },
+    ];
+    for (let i = 0; i < presets.length; i++) {
+      spawnDriftingCloud({ ...presets[i], instant: true });
+    }
+  }
+
+  function stabilizeCloud(cloud, amount, awardPoints = true) {
+    if (cloud.state === 'dispersing' || cloud.state === 'dispersed') return false;
+    const prevState = cloud.state;
+    cloud.timeLeft = Math.min(cloud.duration, cloud.timeLeft + amount);
+    cloud.managedFlash = 0.28;
+    if (cloud.timeLeft > cloud.duration * 0.35 && prevState === 'warning') {
+      cloud.state = 'drifting';
+    }
+    if (awardPoints && gameState.phase === 'playing' && gameState.time - cloud.lastScoreAt > 1.4) {
+      cloud.lastScoreAt = gameState.time;
+      addScore(40, cloud.x, cloud.y - cloud.height * 0.65, '#4ee8ff', false);
+      spawnParticles(cloud.x, cloud.y, 5, '#63ebff', 35, 110, 2, 4, 0.2, 0.4);
+      audio.playGraze();
+    }
+    return true;
   }
 
   function advanceShiftProgress(amount) {
@@ -1253,23 +1351,62 @@
       if (pl.vy < 0) pl.vy = 0;
     }
 
-    // Solid cloud deck ground collision
-    if (pl.y >= floorCenterY) {
-      const wasAirborne = !pl.grounded;
-      const impactSpeed = pl.vy;
-      pl.y = floorCenterY;
-      pl.vy = 0;
-      pl.grounded = true;
-      if (wasAirborne && impactSpeed > 120) {
-        // Cartoon landing squash & fluffy cloud dust puff
-        const squash = clamp(impactSpeed / 850, 0.14, 0.30);
-        pl.scaleX = 1 + squash;
-        pl.scaleY = 1 - squash * 0.85;
-        spawnParticles(pl.x, groundY - 3, 7, '#ffffff', 45, 145, 3, 6, 0.2, 0.42);
-        audio.playLand();
+    // Solid cloud deck & one-way drifting cloud platforms
+    const prevFeetY = (pl.y - pl.vy * dt) + pl.height * 0.5;
+    const currFeetY = pl.y + pl.height * 0.5;
+    let landedOnCloud = false;
+    if (pl.vy >= 0) {
+      const clouds = gameState.entities.driftingClouds;
+      for (let i = 0; i < clouds.length; i++) {
+        const cl = clouds[i];
+        if (cl.state === 'dispersing' || cl.state === 'dispersed') continue;
+        const topY = cl.y - cl.height * 0.36;
+        const halfW = cl.width * 0.42;
+        if (
+          pl.x >= cl.x - halfW &&
+          pl.x <= cl.x + halfW &&
+          prevFeetY <= topY + 14 &&
+          currFeetY >= topY
+        ) {
+          const wasAirborne = !pl.grounded;
+          const impactSpeed = pl.vy;
+          pl.y = topY - pl.height * 0.5;
+          pl.vy = 0;
+          pl.grounded = true;
+          landedOnCloud = true;
+          // Ride gently along with the drifting cloud
+          pl.x = clamp(pl.x + cl.vx * dt * (cl.dilated ? gameState.dilation.timeScale : 1), minX, maxX);
+          stabilizeCloud(cl, 4.5 * dt + (wasAirborne ? 3.5 : 0), wasAirborne);
+          if (wasAirborne && impactSpeed > 120) {
+            const squash = clamp(impactSpeed / 850, 0.14, 0.28);
+            pl.scaleX = 1 + squash;
+            pl.scaleY = 1 - squash * 0.85;
+            spawnParticles(pl.x, topY, 6, '#ffffff', 40, 125, 3, 5.5, 0.2, 0.4);
+            audio.playLand();
+          }
+          break;
+        }
       }
-    } else {
-      pl.grounded = false;
+    }
+
+    if (!landedOnCloud) {
+      if (pl.y >= floorCenterY) {
+        const wasAirborne = !pl.grounded;
+        const impactSpeed = pl.vy;
+        pl.y = floorCenterY;
+        pl.vy = 0;
+        pl.grounded = true;
+        if (wasAirborne && impactSpeed > 120) {
+          // Cartoon landing squash & fluffy cloud dust puff
+          const squash = clamp(impactSpeed / 850, 0.14, 0.30);
+          pl.scaleX = 1 + squash;
+          pl.scaleY = 1 - squash * 0.85;
+          spawnParticles(pl.x, groundY - 3, 7, '#ffffff', 45, 145, 3, 6, 0.2, 0.42);
+          audio.playLand();
+        }
+      } else {
+        pl.grounded = false;
+      }
     }
 
     // 5. Character secondary motion (squash/stretch recovery, run cycle, scarf, blink)
@@ -1436,6 +1573,19 @@
       if (b.life <= 0 || b.x < -30 || b.x > view.width + 30 || b.y < -30 || b.y > view.height + 30) {
         bullets.splice(i, 1);
         continue;
+      }
+
+      // 1. Forge bolts gently stabilize drifting clouds they pass through
+      const clouds = gameState.entities.driftingClouds;
+      for (let cIdx = 0; cIdx < clouds.length; cIdx++) {
+        const cl = clouds[cIdx];
+        if (cl.state === 'dispersing' || cl.state === 'dispersed') continue;
+        if (
+          Math.abs(b.x - cl.x) <= cl.width * 0.45 &&
+          Math.abs(b.y - cl.y) <= cl.height * 0.55
+        ) {
+          stabilizeCloud(cl, 2.2, true);
+        }
       }
 
       let hit = false;
@@ -1628,6 +1778,99 @@
     }
   }
 
+  function updateDriftingClouds(dt) {
+    const clouds = gameState.entities.driftingClouds;
+    const isPlaying = gameState.phase === 'playing';
+
+    for (let i = clouds.length - 1; i >= 0; i--) {
+      const cl = clouds[i];
+      cl.dilated = isPlaying && isInsideDilation(cl.x, cl.y);
+      const timeScale = cl.dilated ? gameState.dilation.timeScale : 1;
+      const localDt = dt * timeScale;
+
+      cl.age += dt;
+      cl.bobPhase += localDt * cl.bobSpeed;
+      if (cl.managedFlash > 0) {
+        cl.managedFlash = Math.max(0, cl.managedFlash - dt);
+      }
+
+      // Drift horizontally and bounce softly at left/right arena bounds
+      const minX = cl.width * 0.5 + 24;
+      const maxX = Math.max(minX, view.width - cl.width * 0.5 - 24);
+      cl.x += cl.vx * localDt;
+      if (cl.x <= minX) {
+        cl.x = minX;
+        cl.vx = Math.abs(cl.vx);
+      } else if (cl.x >= maxX) {
+        cl.x = maxX;
+        cl.vx = -Math.abs(cl.vx);
+      }
+
+      // Keep vertical anchor cleanly inside sky area even after resize
+      const minY = Math.max(120, view.height * 0.22);
+      const maxY = Math.max(minY + 40, getGroundY() - 92);
+      cl.baseY = clamp(cl.baseY, minY, maxY);
+      cl.y = cl.baseY + Math.sin(cl.bobPhase) * cl.bobAmp;
+
+      // Dilation Field slows decay AND gently replenishes cloud duration
+      if (cl.dilated && cl.state !== 'dispersing' && cl.state !== 'dispersed') {
+        cl.timeLeft = Math.min(cl.duration, cl.timeLeft + 4.2 * dt);
+      }
+
+      // State machine: forming -> drifting -> warning -> dispersing -> dispersed
+      if (cl.state === 'forming') {
+        const p = clamp(cl.age / cl.formDuration, 0, 1);
+        cl.scale = lerp(0.18, 1, 1 - Math.pow(1 - p, 3));
+        cl.alpha = p;
+        if (p >= 1) {
+          cl.scale = 1;
+          cl.alpha = 1;
+          cl.state = 'drifting';
+        }
+      } else if (cl.state === 'drifting' || cl.state === 'warning') {
+        // Clouds slowly lose duration over time unless managed
+        cl.timeLeft = Math.max(0, cl.timeLeft - localDt);
+
+        if (cl.timeLeft <= 0) {
+          cl.state = 'dispersing';
+          cl.disperseProgress = 0;
+          spawnParticles(cl.x, cl.y, 10, '#ffffff', 35, 120, 3, 6.5, 0.35, 0.72);
+          if (isPlaying) {
+            spawnFloatingText(cl.x, cl.y - 10, 'DISPERSED', '#e6f5ff', 12);
+          }
+        } else if (cl.timeLeft <= cl.duration * 0.35) {
+          cl.state = 'warning';
+          cl.shedTimer -= dt;
+          if (cl.shedTimer <= 0) {
+            cl.shedTimer = rand(0.28, 0.5);
+            spawnParticles(
+              cl.x + rand(-cl.width * 0.32, cl.width * 0.32),
+              cl.y + rand(-cl.height * 0.2, cl.height * 0.25),
+              1,
+              '#fff7e6',
+              12,
+              38,
+              2.5,
+              5,
+              0.3,
+              0.65
+            );
+          }
+        } else {
+          cl.state = 'drifting';
+        }
+      } else if (cl.state === 'dispersing') {
+        cl.disperseProgress += dt / cl.disperseDuration;
+        cl.scale = lerp(1, 1.38, cl.disperseProgress);
+        cl.alpha = clamp(1 - cl.disperseProgress, 0, 1);
+        if (cl.disperseProgress >= 1) {
+          cl.state = 'dispersed';
+          clouds.splice(i, 1);
+        }
+      }
+    }
+  }
+
   function updateSpawners(dt) {
     const sp = gameState.spawners;
     sp.enemyTimer -= dt;
@@ -1648,6 +1891,15 @@
         spawnIngot(rand(100, view.width - 100), rand(110, view.height - 135));
       }
       sp.ingotTimer = rand(3.6, 5.4);
+    }
+
+    // Spawn new drifting clouds when older ones disperse
+    sp.cloudTimer -= dt;
+    if (sp.cloudTimer <= 0) {
+      if (gameState.entities.driftingClouds.length < 6) {
+        spawnDriftingCloud();
+      }
+      sp.cloudTimer = rand(2.6, 4.2);
     }
   }
 
@@ -1718,6 +1970,10 @@
       pl.scaleY = 1;
       pl.blinkTimer -= dt;
       if (pl.blinkTimer <= -0.14) pl.blinkTimer = rand(2.2, 4.4);
+      updateDriftingClouds(dt);
+      if (gameState.entities.driftingClouds.length < 5) {
+        spawnDriftingCloud();
+      }
       updateFx(dt);
       return;
     }
@@ -1743,6 +1999,7 @@
       }
     }
 
+    updateDriftingClouds(dt);
     updatePlayer(dt);
     updateDilation(dt);
     updateSpawners(dt);
@@ -2862,6 +3119,85 @@
     ctx.fillRect(0, 0, w, h);
   }
 
+  function drawDriftingClouds() {
+    const clouds = gameState.entities.driftingClouds;
+    for (let i = 0; i < clouds.length; i++) {
+      const cl = clouds[i];
+      const pct = clamp(cl.timeLeft / cl.duration, 0, 1);
+      const isWarning = cl.state === 'warning';
+      const jitterX = isWarning ? Math.sin(gameState.time * 34 + cl.id) * 1.8 : 0;
+
+      ctx.save();
+      ctx.globalAlpha = cl.alpha;
+      ctx.translate(cl.x + jitterX, cl.y);
+      ctx.scale(cl.scale, cl.scale);
+
+      // Soft ambient highlight when dilated or recently managed
+      if (cl.dilated || cl.managedFlash > 0) {
+        ctx.shadowColor = '#4de3ff';
+        ctx.shadowBlur = cl.managedFlash > 0 ? 20 : 14;
+      } else if (isWarning) {
+        ctx.shadowColor = '#ffaa4a';
+        ctx.shadowBlur = 10 + Math.sin(gameState.time * 12) * 4;
+      }
+
+      // Shadow underside puffs
+      ctx.fillStyle = isWarning ? '#ffe4bf' : cl.dilated ? '#b6ecff' : '#c8e8fb';
+      for (let p = 0; p < cl.puffs.length; p++) {
+        const pf = cl.puffs[p];
+        ctx.beginPath();
+        ctx.arc(pf.ox * cl.width, pf.oy * cl.height + 6, pf.r * cl.width * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Crisp bright cel-shaded cloud puffs
+      ctx.fillStyle =
+        cl.managedFlash > 0
+          ? '#f0fcff'
+          : isWarning
+          ? '#fff6e3'
+          : '#ffffff';
+      for (let p = 0; p < cl.puffs.length; p++) {
+        const pf = cl.puffs[p];
+        ctx.beginPath();
+        ctx.arc(pf.ox * cl.width, pf.oy * cl.height, pf.r * cl.width * 0.54, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+
+      // Subtle flat top platform highlight rim so players know they can stand on it
+      ctx.strokeStyle =
+        cl.dilated
+          ? '#2cd0ff'
+          : isWarning
+          ? '#ff9d47'
+          : 'rgba(62, 126, 178, 0.42)';
+      ctx.lineWidth = cl.dilated || isWarning ? 2.4 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-cl.width * 0.34, -cl.height * 0.34);
+      ctx.quadraticCurveTo(0, -cl.height * 0.44, cl.width * 0.34, -cl.height * 0.34);
+      ctx.stroke();
+
+      // Sleek diegetic duration meter underneath each active cloud
+      if (cl.state === 'drifting' || cl.state === 'warning') {
+        const barW = Math.max(42, cl.width * 0.5);
+        const barH = 4.5;
+        const barY = cl.height * 0.48;
+        ctx.fillStyle = 'rgba(20, 44, 72, 0.45)';
+        ctx.beginPath();
+        ctx.roundRect(-barW * 0.5, barY, barW, barH, 3);
+        ctx.fill();
+
+        ctx.fillStyle = isWarning ? '#ff9d47' : cl.dilated ? '#4de3ff' : '#63d9a8';
+        ctx.beginPath();
+        ctx.roundRect(-barW * 0.5, barY, barW * pct, barH, 3);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.save();
 
@@ -2881,6 +3217,7 @@
 
     // Active gameplay layer
     drawCloudDeck();
+    drawDriftingClouds();
     drawDilationField();
     drawIngots();
     drawBullets();
@@ -2979,6 +3316,7 @@
   function initGame() {
     resizeCanvas();
     initBackground();
+    seedInitialDriftingClouds();
     bindEvents();
     syncOverlays();
     updateHud(true);
@@ -2998,6 +3336,17 @@
         vy: Math.round(gameState.player.vy),
         grounded: gameState.player.grounded,
         groundY: getGroundY(),
+        driftingClouds: gameState.entities.driftingClouds.map((c) => ({
+          id: c.id,
+          x: Math.round(c.x),
+          y: Math.round(c.y),
+          width: Math.round(c.width),
+          height: Math.round(c.height),
+          vx: Number(c.vx.toFixed(1)),
+          duration: Number(c.duration.toFixed(1)),
+          timeLeft: Number(c.timeLeft.toFixed(1)),
+          state: c.state,
+        })),
       }),
     };
 
