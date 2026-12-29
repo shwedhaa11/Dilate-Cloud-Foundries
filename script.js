@@ -75,6 +75,7 @@
     score: document.getElementById('hud-score'),
     best: document.getElementById('hud-best'),
     combo: document.getElementById('hud-combo'),
+    levelLabel: document.getElementById('hud-level-label'),
     shift: document.getElementById('hud-shift'),
     shiftBar: document.getElementById('hud-shift-bar'),
     hull: document.getElementById('hud-hull'),
@@ -100,6 +101,7 @@
     overlayLevel2Complete: document.getElementById('overlay-level2-complete'),
 
     tutorialBanner: document.getElementById('tutorial-banner'),
+    hudControls: document.getElementById('hud-controls'),
     tutorialStepBadge: document.getElementById('tutorial-step-badge'),
     tutorialHintText: document.getElementById('tutorial-hint-text'),
     tutScore: document.getElementById('tut-score'),
@@ -742,6 +744,7 @@
     dom.hud.setAttribute('aria-hidden', String(!showHud));
     dom.gaugeWrap.classList.toggle('visible', showHud);
     dom.gaugeWrap.setAttribute('aria-hidden', String(!showHud));
+    dom.hudControls.classList.toggle('hidden', !showHud);
     dom.tutorialBanner.classList.toggle('hidden', !(showHud && gameState.mode === 'tutorial'));
     if (!showHud) {
       dom.cloudInspector.classList.add('hidden');
@@ -4685,9 +4688,13 @@
       dom.combo.classList.toggle('hidden', mult <= 1);
     }
 
-    if (force || c.shift !== gameState.shift) {
-      c.shift = gameState.shift;
-      dom.shift.textContent = pad2(gameState.shift);
+    const levelTag = gameState.mode === 'tutorial' ? 'LEVEL' : gameState.mode === 'level2' ? 'LEVEL' : 'SHIFT';
+    const levelVal = gameState.mode === 'tutorial' ? 'TUTORIAL' : gameState.mode === 'level2' ? '02' : pad2(gameState.shift);
+    if (force || c.shift !== levelVal || c.levelTag !== levelTag) {
+      c.shift = levelVal;
+      c.levelTag = levelTag;
+      dom.levelLabel.textContent = levelTag;
+      dom.shift.textContent = levelVal;
     }
 
     const shiftPct = Math.round(clamp(gameState.shiftProgress / gameState.shiftQuota, 0, 1) * 100);

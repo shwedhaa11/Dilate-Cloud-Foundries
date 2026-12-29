@@ -26,7 +26,7 @@
 
       <div class="hud-group hud-center">
         <div class="shift-pill">
-          <span class="hud-label">SHIFT</span>
+          <span id="hud-level-label" class="hud-label">SHIFT</span>
           <span id="hud-shift" class="shift-number">01</span>
         </div>
         <div class="progress-track" title="Shift Progress">
@@ -70,6 +70,16 @@
     <div id="tutorial-banner" class="tutorial-banner hidden" aria-live="polite">
       <span id="tutorial-step-badge" class="tutorial-step-badge">TUTORIAL</span>
       <span id="tutorial-hint-text" class="tutorial-hint-text">Move with A / D or Arrow Keys</span>
+    </div>
+
+    <!-- Bottom-Left Compact Available Controls Bar -->
+    <div id="hud-controls" class="hud-controls hidden" aria-label="Available controls">
+      <span><kbd>A/D</kbd> Move</span>
+      <span><kbd>Space</kbd> Jump</span>
+      <span><kbd>Click</kbd> Select</span>
+      <span><kbd>E/Q</kbd> Dilate Cloud</span>
+      <span><kbd>Shift</kbd> Field</span>
+      <span><kbd>P</kbd> Pause</span>
     </div>
 
     <!-- Bottom Dilation Energy Gauge -->
