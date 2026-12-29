@@ -13,10 +13,22 @@
   const CONFIG = {
     maxDelta: 0.05,            // Clamp frame dt (seconds) to avoid physics spikes
     playerMaxHp: 3,
-    playerRadius: 16,
-    playerAccel: 2100,
-    playerMaxSpeed: 430,
-    playerDrag: 5.2,
+    playerRadius: 20,          // Collision circle radius
+    playerHalfW: 16,           // Horizontal half-width for arena boundary clamping
+    playerHeight: 54,          // Visual standing height of character
+    playerGroundRatio: 0.84,   // Playable cloud deck top Y as fraction of viewport height
+    playerAccel: 2600,         // Ground horizontal acceleration (px/s^2)
+    playerAirAccel: 1850,      // Air horizontal acceleration (px/s^2)
+    playerMaxSpeed: 390,       // Max horizontal run speed (px/s)
+    playerGroundFriction: 11.5,// Ground deceleration damping
+    playerAirDrag: 2.2,        // Light horizontal air drag
+    playerGravity: 1650,       // Downward gravitational acceleration (px/s^2)
+    playerFallMultiplier: 1.32,// Snappier downward arc after jump apex
+    playerJumpVelocity: 660,   // Initial upward jump impulse (px/s)
+    playerJumpCut: 0.52,       // Short-hop multiplier when releasing Space early
+    playerMaxFallSpeed: 880,   // Terminal velocity clamp
+    playerCoyoteTime: 0.11,    // Grace period for jumping just after leaving ground
+    playerJumpBuffer: 0.12,    // Input buffer window right before landing
     playerFireRate: 0.145,     // Seconds between forge bolts
     bulletSpeed: 880,
     bulletLife: 1.25,
@@ -30,6 +42,10 @@
     shiftBaseQuota: 10,
     shiftQuotaStep: 4,
   };
+
+  function getGroundY() {
+    return Math.round(view.height * CONFIG.playerGroundRatio);
+  }
 
   // --------------------------------------------------------------------------
   // 2. DOM REFERENCES
@@ -185,6 +201,15 @@
       this.playTone({ type: 'sine', freq: 980, endFreq: 1320, duration: 0.06, gain: 0.03 });
     },
 
+    playJump() {
+      this.playTone({ type: 'triangle', freq: 270, endFreq: 560, duration: 0.14, gain: 0.07 });
+      this.playTone({ type: 'sine', freq: 420, endFreq: 740, duration: 0.11, gain: 0.04, delay: 0.02 });
+    },
+
+    playLand() {
+      this.playTone({ type: 'sine', freq: 145, endFreq: 68, duration: 0.09, gain: 0.055 });
+    },
+
     playPlayerHit() {
       this.playTone({ type: 'sawtooth', freq: 165, endFreq: 48, duration: 0.3, gain: 0.11 });
       this.playTone({ type: 'square', freq: 110, endFreq: 42, duration: 0.26, gain: 0.06, delay: 0.04 });
@@ -247,11 +272,21 @@
       gameState.dilation.maxRadius = clamp(Math.min(width, height) * 0.34, 170, 270);
     }
 
-    // Keep player inside resized viewport
+    // Keep player inside resized viewport & seated on cloud deck
     if (gameState && gameState.player) {
-      const margin = gameState.player.radius + 14;
-      gameState.player.x = clamp(gameState.player.x, margin, width - margin);
-      gameState.player.y = clamp(gameState.player.y, margin, height - margin);
+      const pl = gameState.player;
+      const minX = CONFIG.playerHalfW + 14;
+      const maxX = Math.max(minX, width - CONFIG.playerHalfW - 14);
+      const groundCenterY = getGroundY() - pl.height * 0.5;
+      const minY = pl.height * 0.5 + 64;
+      pl.x = clamp(pl.x, minX, maxX);
+      if (pl.grounded || pl.y >= groundCenterY) {
+        pl.y = groundCenterY;
+        pl.vy = 0;
+        pl.grounded = true;
+      } else {
+        pl.y = clamp(pl.y, minY, groundCenterY);
+      }
     }
   }
 
@@ -328,11 +363,23 @@
 
       player: {
         x: view.width * 0.5,
-        y: view.height * 0.52,
+        y: getGroundY() - CONFIG.playerHeight * 0.5,
         vx: 0,
         vy: 0,
         radius: CONFIG.playerRadius,
-        aimAngle: -Math.PI * 0.5,
+        halfW: CONFIG.playerHalfW,
+        height: CONFIG.playerHeight,
+        facing: 1,             // 1 = right, -1 = left
+        grounded: true,
+        coyoteTimer: 0,
+        jumpBuffer: 0,
+        jumpHeld: false,
+        runCycle: 0,
+        scaleX: 1,
+        scaleY: 1,
+        scarfWave: 0,
+        blinkTimer: 2.6,
+        aimAngle: 0,
         hp: CONFIG.playerMaxHp,
         maxHp: CONFIG.playerMaxHp,
         invulnTimer: 0,
@@ -598,10 +645,18 @@
 
     const pl = gameState.player;
     pl.x = view.width * 0.5;
-    pl.y = view.height * 0.56;
+    pl.y = getGroundY() - pl.height * 0.5;
     pl.vx = 0;
     pl.vy = 0;
-    pl.aimAngle = -Math.PI * 0.5;
+    pl.facing = 1;
+    pl.grounded = true;
+    pl.coyoteTimer = 0;
+    pl.jumpBuffer = 0;
+    pl.jumpHeld = false;
+    pl.runCycle = 0;
+    pl.scaleX = 1;
+    pl.scaleY = 1;
+    pl.aimAngle = 0;
     pl.hp = CONFIG.playerMaxHp;
     pl.invulnTimer = 1.1;
     pl.fireCooldown = 0;
@@ -618,9 +673,10 @@
     gameState.spawners.enemyTimer = 0.65;
     gameState.spawners.ingotTimer = 1.8;
 
-    // Seed an inviting first pair of ingots and one gentle ring
-    spawnIngot(view.width * 0.36, view.height * 0.34);
-    spawnIngot(view.width * 0.64, view.height * 0.34);
+    // Seed inviting jump-reachable ingots along the cloud deck
+    const deckY = getGroundY();
+    spawnIngot(view.width * 0.34, deckY - 125);
+    spawnIngot(view.width * 0.66, deckY - 125);
     spawnRing(pl.x, pl.y, 120, '#5ce6ff', 0.55);
 
     // Force fresh HUD sync
@@ -1115,67 +1171,137 @@
   function updatePlayer(dt) {
     const pl = gameState.player;
     const keys = gameState.input.keys;
+    const groundY = getGroundY();
+    const floorCenterY = groundY - pl.height * 0.5;
 
-    let ix = 0;
-    let iy = 0;
-    if (keys.KeyA || keys.ArrowLeft) ix -= 1;
-    if (keys.KeyD || keys.ArrowRight) ix += 1;
-    if (keys.KeyW || keys.ArrowUp) iy -= 1;
-    if (keys.KeyS || keys.ArrowDown) iy += 1;
+    // 1. Horizontal input (ArrowLeft/A and ArrowRight/D)
+    let moveX = 0;
+    if (keys.KeyA || keys.ArrowLeft) moveX -= 1;
+    if (keys.KeyD || keys.ArrowRight) moveX += 1;
 
-    if (ix !== 0 || iy !== 0) {
-      const len = Math.hypot(ix, iy);
-      ix /= len;
-      iy /= len;
-      pl.vx += ix * CONFIG.playerAccel * dt;
-      pl.vy += iy * CONFIG.playerAccel * dt;
+    if (moveX !== 0) {
+      pl.facing = moveX;
+      const accel = pl.grounded ? CONFIG.playerAccel : CONFIG.playerAirAccel;
+      pl.vx += moveX * accel * dt;
+    } else {
+      // Smooth ground friction or light air drag when no horizontal key is held
+      const damping = pl.grounded ? CONFIG.playerGroundFriction : CONFIG.playerAirDrag;
+      pl.vx *= Math.exp(-damping * dt);
+      if (Math.abs(pl.vx) < 8) pl.vx = 0;
     }
 
-    // Apply atmospheric drag
-    const dragFactor = Math.exp(-CONFIG.playerDrag * dt);
-    pl.vx *= dragFactor;
-    pl.vy *= dragFactor;
+    pl.vx = clamp(pl.vx, -CONFIG.playerMaxSpeed, CONFIG.playerMaxSpeed);
 
-    const speed = Math.hypot(pl.vx, pl.vy);
-    if (speed > CONFIG.playerMaxSpeed) {
-      const s = CONFIG.playerMaxSpeed / speed;
-      pl.vx *= s;
-      pl.vy *= s;
+    // 2. Jump input (Space) with coyote time & jump buffering
+    const jumpPressed = Boolean(keys.Space);
+    if (jumpPressed && !pl.jumpHeld) {
+      pl.jumpBuffer = CONFIG.playerJumpBuffer;
+    }
+    if (!jumpPressed && pl.jumpHeld && pl.vy < 0) {
+      // Variable jump height: short hop on early release
+      pl.vy *= CONFIG.playerJumpCut;
+    }
+    pl.jumpHeld = jumpPressed;
+
+    if (pl.grounded) {
+      pl.coyoteTimer = CONFIG.playerCoyoteTime;
+    } else {
+      pl.coyoteTimer = Math.max(0, pl.coyoteTimer - dt);
     }
 
+    if (pl.jumpBuffer > 0) {
+      pl.jumpBuffer = Math.max(0, pl.jumpBuffer - dt);
+    }
+
+    if (pl.jumpBuffer > 0 && pl.coyoteTimer > 0) {
+      pl.vy = -CONFIG.playerJumpVelocity;
+      pl.grounded = false;
+      pl.coyoteTimer = 0;
+      pl.jumpBuffer = 0;
+      // Cartoon squash-and-stretch on takeoff
+      pl.scaleX = 0.80;
+      pl.scaleY = 1.24;
+      spawnParticles(pl.x, groundY - 4, 6, '#ffffff', 35, 125, 3, 6.5, 0.22, 0.45);
+      audio.playJump();
+    }
+
+    // 3. Gravity & basic vertical physics
+    if (!pl.grounded) {
+      const gravMult = pl.vy > 0 ? CONFIG.playerFallMultiplier : 1;
+      pl.vy = Math.min(CONFIG.playerMaxFallSpeed, pl.vy + CONFIG.playerGravity * gravMult * dt);
+    }
+
+    // Integrate position
     pl.x += pl.vx * dt;
     pl.y += pl.vy * dt;
 
-    const marginX = pl.radius + 14;
-    const marginTop = pl.radius + 64;
-    const marginBottom = pl.radius + 62;
-    pl.x = clamp(pl.x, marginX, view.width - marginX);
-    pl.y = clamp(pl.y, marginTop, view.height - marginBottom);
+    // 4. Keep player inside the game environment bounds
+    const minX = pl.halfW + 14;
+    const maxX = Math.max(minX, view.width - pl.halfW - 14);
+    const minY = pl.height * 0.5 + 64;
 
+    if (pl.x <= minX) {
+      pl.x = minX;
+      if (pl.vx < 0) pl.vx = 0;
+    } else if (pl.x >= maxX) {
+      pl.x = maxX;
+      if (pl.vx > 0) pl.vx = 0;
+    }
+
+    if (pl.y <= minY) {
+      pl.y = minY;
+      if (pl.vy < 0) pl.vy = 0;
+    }
+
+    // Solid cloud deck ground collision
+    if (pl.y >= floorCenterY) {
+      const wasAirborne = !pl.grounded;
+      const impactSpeed = pl.vy;
+      pl.y = floorCenterY;
+      pl.vy = 0;
+      pl.grounded = true;
+      if (wasAirborne && impactSpeed > 120) {
+        // Cartoon landing squash & fluffy cloud dust puff
+        const squash = clamp(impactSpeed / 850, 0.14, 0.30);
+        pl.scaleX = 1 + squash;
+        pl.scaleY = 1 - squash * 0.85;
+        spawnParticles(pl.x, groundY - 3, 7, '#ffffff', 45, 145, 3, 6, 0.2, 0.42);
+        audio.playLand();
+      }
+    } else {
+      pl.grounded = false;
+    }
+
+    // 5. Character secondary motion (squash/stretch recovery, run cycle, scarf, blink)
+    pl.scaleX = lerp(pl.scaleX, 1, clamp(dt * 12, 0, 1));
+    pl.scaleY = lerp(pl.scaleY, 1, clamp(dt * 12, 0, 1));
     pl.bank = lerp(pl.bank, clamp(pl.vx / CONFIG.playerMaxSpeed, -1, 1), clamp(dt * 10, 0, 1));
-    pl.thrusterPulse += dt * 22;
+    pl.scarfWave += dt * (5 + Math.abs(pl.vx) * 0.025);
+    pl.thrusterPulse += dt * 18;
+
+    if (pl.grounded && Math.abs(pl.vx) > 20) {
+      pl.runCycle += dt * (Math.abs(pl.vx) * 0.042);
+    } else if (pl.grounded) {
+      pl.runCycle = 0;
+    }
+
+    pl.blinkTimer -= dt;
+    if (pl.blinkTimer <= -0.14) {
+      pl.blinkTimer = rand(2.2, 4.4);
+    }
 
     if (pl.invulnTimer > 0) {
       pl.invulnTimer = Math.max(0, pl.invulnTimer - dt);
     }
 
-    // Determine aim angle (mouse if moved, otherwise nearest enemy, else up)
+    // Aim direction (mouse if moved, otherwise facing direction)
     if (gameState.input.mouseMoved) {
       pl.aimAngle = Math.atan2(gameState.input.mouseY - pl.y, gameState.input.mouseX - pl.x);
-    } else if (gameState.entities.enemies.length > 0) {
-      let nearest = null;
-      let bestDist = Infinity;
-      for (let i = 0; i < gameState.entities.enemies.length; i++) {
-        const en = gameState.entities.enemies[i];
-        const d = distSq(pl.x, pl.y, en.x, en.y);
-        if (d < bestDist) {
-          bestDist = d;
-          nearest = en;
-        }
+      if (Math.abs(gameState.input.mouseX - pl.x) > 12 && moveX === 0) {
+        pl.facing = gameState.input.mouseX >= pl.x ? 1 : -1;
       }
-      if (nearest) {
-        pl.aimAngle = Math.atan2(nearest.y - pl.y, nearest.x - pl.x);
-      }
+    } else {
+      pl.aimAngle = pl.facing >= 0 ? 0 : Math.PI;
     }
 
     // Firing forge bolts
@@ -1185,8 +1311,8 @@
       pl.fireCooldown = CONFIG.playerFireRate;
       const cos = Math.cos(pl.aimAngle);
       const sin = Math.sin(pl.aimAngle);
-      const noseX = pl.x + cos * (pl.radius + 6);
-      const noseY = pl.y + sin * (pl.radius + 6);
+      const noseX = pl.x + cos * (pl.radius + 8);
+      const noseY = pl.y - 4 + sin * (pl.radius + 8);
 
       gameState.entities.bullets.push({
         x: noseX,
@@ -1207,7 +1333,8 @@
   function updateDilation(dt) {
     const d = gameState.dilation;
     const keys = gameState.input.keys;
-    const wantsDilate = keys.Space || keys.ShiftLeft || keys.ShiftRight || gameState.input.mouseDilate;
+    // Space is now dedicated to jumping; Shift or Right-Click triggers Dilation
+    const wantsDilate = keys.ShiftLeft || keys.ShiftRight || gameState.input.mouseDilate;
 
     if (wantsDilate && !d.cooldownLock && d.energy > 0) {
       if (!d.active) {
@@ -1575,14 +1702,22 @@
     gameState.time += dt;
     updateBackground(dt);
 
-    // On title screen, gently animate the hovering skiff & ambient world
+    // On title screen, gently animate Pip the Cloud-Forge Aviator on the cloud deck
     if (gameState.phase === 'title') {
       const pl = gameState.player;
-      pl.x = view.width * 0.5 + Math.sin(gameState.time * 0.7) * Math.min(120, view.width * 0.14);
-      pl.y = view.height * 0.76 + Math.cos(gameState.time * 1.15) * 14;
-      pl.bank = Math.cos(gameState.time * 0.7) * 0.35;
-      pl.aimAngle = -Math.PI * 0.5 + Math.sin(gameState.time * 0.55) * 0.14;
-      pl.thrusterPulse += dt * 18;
+      const deckY = getGroundY();
+      const wanderX = view.width * 0.5 + Math.sin(gameState.time * 0.65) * Math.min(180, view.width * 0.18);
+      pl.vx = (wanderX - pl.x) / Math.max(dt, 0.001);
+      pl.facing = pl.vx >= 0 ? 1 : -1;
+      pl.x = wanderX;
+      pl.y = deckY - pl.height * 0.5 - Math.abs(Math.sin(gameState.time * 2.2)) * 10;
+      pl.grounded = true;
+      pl.runCycle += dt * 7.5;
+      pl.scarfWave += dt * 7;
+      pl.scaleX = 1;
+      pl.scaleY = 1;
+      pl.blinkTimer -= dt;
+      if (pl.blinkTimer <= -0.14) pl.blinkTimer = rand(2.2, 4.4);
       updateFx(dt);
       return;
     }
@@ -2443,64 +2578,227 @@
     }
   }
 
-  function drawPlayer() {
-    const pl = gameState.player;
-    const blinking = pl.invulnTimer > 0 && Math.floor(pl.invulnTimer * 16) % 2 === 0;
+  function drawCloudDeck() {
+    const w = view.width;
+    const h = view.height;
+    const deckY = getGroundY();
 
     ctx.save();
-    ctx.translate(pl.x, pl.y);
-    if (blinking) ctx.globalAlpha = 0.48;
+    // Main solid brass-and-wood fantasy sky deck beneath the cloud cushion
+    const deckGrad = ctx.createLinearGradient(0, deckY, 0, h);
+    deckGrad.addColorStop(0, '#fffdf6');
+    deckGrad.addColorStop(0.22, '#e2f4ff');
+    deckGrad.addColorStop(0.55, '#bddcf2');
+    deckGrad.addColorStop(1, '#8fb8d8');
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(0, deckY + 6, w, h - deckY);
 
-    ctx.rotate(pl.aimAngle + Math.PI * 0.5);
-    ctx.scale(1 - Math.abs(pl.bank) * 0.14, 1);
+    // Repeating fluffy cartoon cloud bumps lining the playable top floor
+    const bumpSpan = 64;
+    const count = Math.ceil(w / bumpSpan) + 2;
+    ctx.fillStyle = '#cbe7fa';
+    for (let i = -1; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(i * bumpSpan + bumpSpan * 0.5, deckY + 14, 34, Math.PI, 0);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    for (let i = -1; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(i * bumpSpan + bumpSpan * 0.5, deckY + 8, 34, Math.PI, 0);
+      ctx.fill();
+    }
 
-    // Thruster flame plume
-    const flameLen = 12 + Math.sin(pl.thrusterPulse) * 5 + (Math.hypot(pl.vx, pl.vy) / 60);
-    const flameGrad = ctx.createLinearGradient(0, 12, 0, 14 + flameLen);
-    flameGrad.addColorStop(0, '#fff2c2');
-    flameGrad.addColorStop(0.45, '#5ce6ff');
-    flameGrad.addColorStop(1, 'rgba(92, 230, 255, 0)');
-    ctx.fillStyle = flameGrad;
+    // Crisp sunlit golden-brass walkway trim right along the landing plane
+    ctx.fillStyle = '#f2be5c';
+    ctx.strokeStyle = '#385470';
+    ctx.lineWidth = 2;
+    ctx.fillRect(-2, deckY, w + 4, 8);
+    ctx.strokeRect(-2, deckY, w + 4, 8);
+
+    // Subtle brass rivets along the walkway trim
+    ctx.fillStyle = '#9e6c28';
+    for (let rx = 24; rx < w; rx += 56) {
+      ctx.beginPath();
+      ctx.arc(rx, deckY + 4, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPlayer() {
+    const pl = gameState.player;
+    const groundY = getGroundY();
+    const blinking = pl.invulnTimer > 0 && Math.floor(pl.invulnTimer * 16) % 2 === 0;
+    const feetY = pl.y + pl.height * 0.5;
+    const heightAboveGround = Math.max(0, groundY - feetY);
+
+    // 1. Soft grounding shadow on the cloud deck (shrinks as player jumps higher!)
+    const shadowScale = clamp(1 - heightAboveGround / 280, 0.3, 1);
+    ctx.save();
+    ctx.fillStyle = `rgba(38, 78, 118, ${(0.28 * shadowScale).toFixed(3)})`;
     ctx.beginPath();
-    ctx.moveTo(-6, 13);
-    ctx.lineTo(0, 14 + flameLen);
-    ctx.lineTo(6, 13);
+    ctx.ellipse(pl.x, groundY + 3, 20 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Character body pivoted at feet for crisp squash-and-stretch
+    ctx.save();
+    ctx.translate(pl.x, feetY);
+    if (blinking) ctx.globalAlpha = 0.5;
+    ctx.scale(pl.facing * pl.scaleX, pl.scaleY);
+
+    const outline = '#1e324a';
+    const isMoving = Math.abs(pl.vx) > 20;
+    const stride = pl.grounded && isMoving ? Math.sin(pl.runCycle) : 0;
+    const bob = pl.grounded && isMoving ? Math.abs(Math.cos(pl.runCycle)) * -3.5 : 0;
+
+    // Slight forward lean while running
+    ctx.rotate(clamp(pl.vx * 0.00028 * pl.facing, -0.14, 0.14));
+    ctx.translate(0, bob);
+
+    // Fluttering sky-forge scarf trailing behind neck
+    const wave1 = Math.sin(pl.scarfWave) * 4;
+    const wave2 = Math.cos(pl.scarfWave * 1.15) * 6;
+    ctx.fillStyle = '#ff6b4a';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -29);
+    ctx.quadraticCurveTo(-18, -28 + wave1, -28, -22 + wave2);
+    ctx.lineTo(-24, -15 + wave2);
+    ctx.quadraticCurveTo(-14, -21 + wave1, -4, -22);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
 
-      // Swept brass skiff wings with crisp cartoon outline
-      ctx.fillStyle = '#f0b84e';
-      ctx.strokeStyle = '#1c344f';
-      ctx.lineWidth = 2.4;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, -18);
-      ctx.lineTo(18, 12);
-      ctx.lineTo(7, 9);
-      ctx.lineTo(0, 15);
-      ctx.lineTo(-7, 9);
-      ctx.lineTo(-18, 12);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Center hull
-      ctx.fillStyle = '#264363';
-      ctx.beginPath();
-      ctx.moveTo(0, -15);
-      ctx.lineTo(7, 7);
-      ctx.lineTo(0, 11);
-      ctx.lineTo(-7, 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-    // Luminous dilation core cockpit
-    ctx.shadowColor = '#5ce6ff';
-    ctx.shadowBlur = gameState.dilation.active ? 18 : 10;
-    ctx.fillStyle = gameState.dilation.active ? '#baf7ff' : '#5ce6ff';
+    // Back leg / boot
+    ctx.fillStyle = '#6c472e';
+    const backLegX = pl.grounded ? -stride * 9 : -6;
+    const backLegY = pl.grounded ? -Math.max(0, -stride * 5) : -8;
     ctx.beginPath();
-    ctx.ellipse(0, -3, 3.6, 6.2, 0, 0, Math.PI * 2);
+    ctx.roundRect(backLegX - 6, backLegY - 12, 12, 12, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing cerulean Aether-Core backpack
+    ctx.fillStyle = '#335273';
+    ctx.beginPath();
+    ctx.roundRect(-18, -32, 11, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = gameState.dilation.active ? '#c4f9ff' : '#4ce6ff';
+    ctx.shadowColor = '#4ce6ff';
+    ctx.shadowBlur = gameState.dilation.active ? 14 : 6;
+    ctx.beginPath();
+    ctx.roundRect(-16, -28, 7, 10, 2.5);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Front leg / boot
+    ctx.fillStyle = '#8a5938';
+    const frontLegX = pl.grounded ? stride * 9 : 6;
+    const frontLegY = pl.grounded ? -Math.max(0, stride * 5) : -6;
+    ctx.beginPath();
+    ctx.roundRect(frontLegX - 6, frontLegY - 12, 12, 12, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cozy cream-and-brass cloud-aviator tunic torso
+    ctx.fillStyle = '#fff5dc';
+    ctx.beginPath();
+    ctx.roundRect(-11, -32, 22, 21, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brass belt & buckle
+    ctx.fillStyle = '#c9823c';
+    ctx.fillRect(-10.5, -18, 21, 4.5);
+    ctx.fillStyle = '#ffd15c';
+    ctx.fillRect(-3.5, -19, 7, 6.5);
+    ctx.strokeRect(-3.5, -19, 7, 6.5);
+
+    // Front waving / running arm holding a cute mini brass wrench-blaster
+    const armSwing = pl.grounded ? -stride * 0.45 : -0.55;
+    ctx.save();
+    ctx.translate(4, -27);
+    ctx.rotate(armSwing);
+    ctx.fillStyle = '#fff5dc';
+    ctx.beginPath();
+    ctx.roundRect(-3, -3, 14, 7.5, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffdfb8';
+    ctx.beginPath();
+    ctx.arc(11, 1, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Cheerful round cartoon head
+    ctx.fillStyle = '#ffe0bd';
+    ctx.beginPath();
+    ctx.arc(1, -40, 13.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rosy cheek
+    ctx.fillStyle = 'rgba(255, 138, 128, 0.52)';
+    ctx.beginPath();
+    ctx.ellipse(9, -37.5, 3.2, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expressive eyes (with cute periodic blink)
+    if (pl.blinkTimer < 0) {
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(4, -40);
+      ctx.lineTo(9, -40);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = outline;
+      ctx.beginPath();
+      ctx.ellipse(6.5, -40, 2.2, 3.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(7.3, -41.2, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Happy little smile
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(6.5, -36.5, 3.2, 0.15, Math.PI * 0.72);
+    ctx.stroke();
+
+    // Sky-teal aviator cap
+    ctx.fillStyle = '#2da8d8';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, -43, 13.8, Math.PI * 0.95, Math.PI * 2.02);
+    ctx.quadraticCurveTo(0, -46, -13.8, -42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Iconic amber-brass aviator goggles resting on cap brim
+    ctx.fillStyle = '#e6a83c';
+    ctx.beginPath();
+    ctx.roundRect(1, -50, 14, 8.5, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#9ef4ff';
+    ctx.beginPath();
+    ctx.arc(8, -45.8, 3.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(9.1, -46.9, 1.1, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -2582,6 +2880,7 @@
     drawEmbers();
 
     // Active gameplay layer
+    drawCloudDeck();
     drawDilationField();
     drawIngots();
     drawBullets();
@@ -2590,7 +2889,6 @@
     drawRingsParticlesAndText();
 
     // Soft foreground cloud sea framing the bottom edge
-    drawClouds(2);
     drawVignette();
 
     ctx.restore();
@@ -2694,6 +2992,12 @@
         shift: gameState.shift,
         hp: gameState.player.hp,
         dilationEnergy: Math.round(gameState.dilation.energy),
+        x: Math.round(gameState.player.x),
+        y: Math.round(gameState.player.y),
+        vx: Math.round(gameState.player.vx),
+        vy: Math.round(gameState.player.vy),
+        grounded: gameState.player.grounded,
+        groundY: getGroundY(),
       }),
     };
 
