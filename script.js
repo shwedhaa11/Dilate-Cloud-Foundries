@@ -409,7 +409,9 @@
       tutorial: {
         moved: false,
         cloudLanded: false,
+        cloudSelected: false,
         cloudStretched: false,
+        cloudCompressed: false,
         elapsed: 0,
         completed: false,
       },
@@ -824,7 +826,9 @@
 
     gameState.tutorial.moved = false;
     gameState.tutorial.cloudLanded = false;
+    gameState.tutorial.cloudSelected = false;
     gameState.tutorial.cloudStretched = false;
+    gameState.tutorial.cloudCompressed = false;
     gameState.tutorial.elapsed = 0;
     gameState.tutorial.completed = false;
     gameState.goal.active = false;
@@ -1270,6 +1274,9 @@
       return;
     }
     gameState.selectedCloudId = cloud.id;
+    if (gameState.mode === 'tutorial') {
+      gameState.tutorial.cloudSelected = true;
+    }
     spawnRing(cloud.x, cloud.y, Math.max(cloud.width, cloud.height) * 0.68, '#ffd15c', 0.34, 2.5);
     audio.playCloudSelect();
   }
@@ -1426,6 +1433,9 @@
           cloud.state = 'warning';
         }
         spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.76, `-${step.toFixed(1)}s · -${cost} EN`, '#ffb55e', 13);
+      }
+      if (gameState.mode === 'tutorial') {
+        gameState.tutorial.cloudCompressed = true;
       }
       audio.playCloudCompress();
     }
@@ -4401,17 +4411,23 @@
     if (gameState.mode === 'tutorial' && (gameState.phase === 'playing' || gameState.phase === 'paused')) {
       const tut = gameState.tutorial;
       if (!tut.moved) {
-        dom.tutorialStepBadge.textContent = 'STEP 1 / 4';
-        dom.tutorialHintText.textContent = 'Move right with D or Arrow Right toward the clouds';
+        dom.tutorialStepBadge.textContent = 'STEP 1 / 5';
+        dom.tutorialHintText.textContent = 'Use A / D or Arrow Keys to move across the cloud deck';
       } else if (!tut.cloudLanded) {
-        dom.tutorialStepBadge.textContent = 'STEP 2 / 4';
-        dom.tutorialHintText.textContent = 'Press Space to jump onto a slow brass-topped cloud';
+        dom.tutorialStepBadge.textContent = 'STEP 2 / 5';
+        dom.tutorialHintText.textContent = 'Press Space to jump onto a brass-topped cloud platform';
+      } else if (!tut.cloudSelected) {
+        dom.tutorialStepBadge.textContent = 'STEP 3 / 5';
+        dom.tutorialHintText.textContent = 'Left-click any cloud to select it and view its lifetime';
       } else if (!tut.cloudStretched) {
-        dom.tutorialStepBadge.textContent = 'STEP 3 / 4';
-        dom.tutorialHintText.textContent = 'Click a cloud & click + STRETCH (or press E) to extend it';
+        dom.tutorialStepBadge.textContent = 'STEP 4 / 5';
+        dom.tutorialHintText.textContent = 'Click + STRETCH (or press E) to extend a cloud’s lifetime (-15 EN)';
+      } else if (!tut.cloudCompressed) {
+        dom.tutorialStepBadge.textContent = 'STEP 5 / 5';
+        dom.tutorialHintText.textContent = 'Click − COMPRESS (or press Q) to shrink a cloud’s lifetime (-10 EN)';
       } else {
         dom.tutorialStepBadge.textContent = 'FINAL STEP';
-        dom.tutorialHintText.textContent = 'Hop up to the glowing Golden GOAL ★ island!';
+        dom.tutorialHintText.textContent = 'Hop up to the glowing Golden GOAL ★ island to finish!';
       }
     }
   }
