@@ -44,6 +44,8 @@
     dilationRechargeRate: 20,  // Energy per second while inactive
     tutorialMaxEnergy: 150,    // Generous energy pool in the easy tutorial level
     tutorialRechargeRate: 36,  // Fast calm recharge in tutorial mode
+    level2MaxEnergy: 70,       // Tight, limited energy pool in challenging Level 2
+    level2RechargeRate: 10,    // Slower energy recharge in Level 2
     dilationMinRestart: 20,    // Threshold to unlock after draining dry
     dilationTimeScale: 0.25,   // Time multiplier inside the dilation ring
     cloudMinDuration: 5,       // Minimum compressed cloud lifetime (s)
@@ -95,12 +97,15 @@
     overlayPause: document.getElementById('overlay-pause'),
     overlayGameover: document.getElementById('overlay-gameover'),
     overlayTutorialComplete: document.getElementById('overlay-tutorial-complete'),
+    overlayLevel2Complete: document.getElementById('overlay-level2-complete'),
 
     tutorialBanner: document.getElementById('tutorial-banner'),
     tutorialStepBadge: document.getElementById('tutorial-step-badge'),
     tutorialHintText: document.getElementById('tutorial-hint-text'),
     tutScore: document.getElementById('tut-score'),
     tutTime: document.getElementById('tut-time'),
+    l2Score: document.getElementById('l2-score'),
+    l2Time: document.getElementById('l2-time'),
 
     titleBest: document.getElementById('title-best'),
     goScore: document.getElementById('go-score'),
@@ -110,15 +115,20 @@
     newBestBadge: document.getElementById('new-best-badge'),
 
     btnTutorial: document.getElementById('btn-tutorial'),
+    btnLevel2: document.getElementById('btn-level2'),
     btnStart: document.getElementById('btn-start'),
     btnResume: document.getElementById('btn-resume'),
     btnRestartPause: document.getElementById('btn-restart-pause'),
     btnTitlePause: document.getElementById('btn-title-pause'),
     btnRetry: document.getElementById('btn-retry'),
     btnTitleGo: document.getElementById('btn-title-go'),
+    btnTutLevel2: document.getElementById('btn-tut-level2'),
     btnTutArcade: document.getElementById('btn-tut-arcade'),
     btnTutReplay: document.getElementById('btn-tut-replay'),
     btnTutTitle: document.getElementById('btn-tut-title'),
+    btnL2Arcade: document.getElementById('btn-l2-arcade'),
+    btnL2Replay: document.getElementById('btn-l2-replay'),
+    btnL2Title: document.getElementById('btn-l2-title'),
     btnPause: document.getElementById('btn-pause'),
     btnMute: document.getElementById('btn-mute'),
     iconSoundOn: document.getElementById('icon-sound-on'),
@@ -721,6 +731,9 @@
     dom.overlayTutorialComplete.classList.toggle('visible', p === 'tutorial_complete');
     dom.overlayTutorialComplete.setAttribute('aria-hidden', String(p !== 'tutorial_complete'));
 
+    dom.overlayLevel2Complete.classList.toggle('visible', p === 'level2_complete');
+    dom.overlayLevel2Complete.setAttribute('aria-hidden', String(p !== 'level2_complete'));
+
     const showHud = p === 'playing' || p === 'paused';
     dom.hud.classList.toggle('visible', showHud);
     dom.hud.setAttribute('aria-hidden', String(!showHud));
@@ -762,6 +775,63 @@
     spawnIngot(view.width * 0.28, Math.max(115, deckY - 148));
     spawnIngot(view.width * 0.48, Math.max(115, deckY - 224));
     spawnIngot(view.width * 0.68, Math.max(115, deckY - 292));
+  }
+
+  function seedLevel2() {
+    const deckY = getGroundY();
+    positionTutorialGoal();
+    gameState.goal.y = Math.max(155, deckY - 305);
+    gameState.goal.width = clamp(view.width * 0.10, 108, 140);
+    gameState.goal.active = true;
+    gameState.goal.phase = 0;
+
+    // Narrower, faster drifting clouds with shorter lifetimes across wider gaps
+    const platforms = [
+      { x: view.width * 0.24, y: Math.max(155, deckY - 102), width: 92, speed: 40, duration: 9.5, dir: 1 },
+      { x: view.width * 0.44, y: Math.max(150, deckY - 188), width: 84, speed: 46, duration: 8.5, dir: -1 },
+      { x: view.width * 0.64, y: Math.max(145, deckY - 266), width: 78, speed: 52, duration: 8.0, dir: 1 },
+      { x: view.width * 0.76, y: Math.max(145, deckY - 160), width: 88, speed: 42, duration: 9.0, dir: -1 },
+    ];
+    for (let i = 0; i < platforms.length; i++) {
+      spawnDriftingCloud({ ...platforms[i], instant: true });
+    }
+
+    // Two patrolling sky-cinders guarding the upper ascent
+    spawnEnemy('cinder', { x: view.width * 0.56, y: Math.max(130, deckY - 235) });
+    spawnEnemy('cinder', { x: view.width * 0.80, y: Math.max(130, deckY - 255) });
+  }
+
+  function startLevel2() {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    audio.ensure();
+    gameState.mode = 'level2';
+    resetRunState();
+    gameState.shift = 2;
+    gameState.phase = 'playing';
+    syncOverlays();
+    updateHud(true);
+    audio.playShiftUp();
+  }
+
+  function completeLevel2() {
+    if (gameState.tutorial.completed) return;
+    gameState.tutorial.completed = true;
+    gameState.phase = 'level2_complete';
+    gameState.dilation.active = false;
+    audio.updateDilationHum(false, 0);
+
+    const g = gameState.goal;
+    spawnRing(g.x, g.y - 34, 160, '#ffe066', 0.65, 4);
+    spawnRing(g.x, g.y - 34, 110, '#4de3ff', 0.5, 3);
+    spawnParticles(g.x, g.y - 34, 26, '#ffe066', 90, 270, 3, 6.5, 0.35, 0.85);
+    spawnParticles(g.x, g.y - 34, 18, '#4de3ff', 80, 240, 2.5, 5.5, 0.3, 0.75);
+    audio.playShiftUp();
+
+    dom.l2Score.textContent = String(gameState.score);
+    dom.l2Time.textContent = `${gameState.tutorial.elapsed.toFixed(1)}s`;
+    syncOverlays();
   }
 
   function startTutorial() {
@@ -814,10 +884,15 @@
     gameState.stats.grazes = 0;
 
     const isTutorial = gameState.mode === 'tutorial';
+    const isLevel2 = gameState.mode === 'level2';
     gameState.dilation.active = false;
     gameState.dilation.radius = 0;
     gameState.dilation.alpha = 0;
-    gameState.dilation.maxEnergy = isTutorial ? CONFIG.tutorialMaxEnergy : CONFIG.dilationMaxEnergy;
+    gameState.dilation.maxEnergy = isTutorial
+      ? CONFIG.tutorialMaxEnergy
+      : isLevel2
+      ? CONFIG.level2MaxEnergy
+      : CONFIG.dilationMaxEnergy;
     gameState.dilation.energy = gameState.dilation.maxEnergy;
     gameState.dilation.cooldownLock = false;
     gameState.dilation.energyPulseTimer = 0;
@@ -834,7 +909,7 @@
     gameState.goal.active = false;
 
     const pl = gameState.player;
-    pl.x = isTutorial ? Math.max(82, view.width * 0.13) : view.width * 0.5;
+    pl.x = isTutorial || isLevel2 ? Math.max(82, view.width * 0.12) : view.width * 0.5;
     pl.y = getGroundY() - pl.height * 0.5;
     pl.vx = 0;
     pl.vy = 0;
@@ -881,6 +956,9 @@
     if (isTutorial) {
       seedTutorialLevel();
       spawnRing(pl.x, pl.y, 110, '#ffe066', 0.55);
+    } else if (isLevel2) {
+      seedLevel2();
+      spawnRing(pl.x, pl.y, 110, '#ff9d47', 0.55);
     } else {
       // Seed an inviting set of drifting cloud objects across the sky
       seedInitialDriftingClouds();
@@ -1664,15 +1742,22 @@
 
     // UI Buttons
     dom.btnTutorial.addEventListener('click', startTutorial);
+    dom.btnLevel2.addEventListener('click', startLevel2);
     dom.btnStart.addEventListener('click', startGame);
     dom.btnResume.addEventListener('click', togglePause);
-    dom.btnRestartPause.addEventListener('click', () => (gameState.mode === 'tutorial' ? startTutorial() : startGame()));
+    dom.btnRestartPause.addEventListener('click', () =>
+      gameState.mode === 'tutorial' ? startTutorial() : gameState.mode === 'level2' ? startLevel2() : startGame()
+    );
     dom.btnTitlePause.addEventListener('click', returnToTitle);
-    dom.btnRetry.addEventListener('click', startGame);
+    dom.btnRetry.addEventListener('click', () => (gameState.mode === 'level2' ? startLevel2() : startGame()));
     dom.btnTitleGo.addEventListener('click', returnToTitle);
+    dom.btnTutLevel2.addEventListener('click', startLevel2);
     dom.btnTutArcade.addEventListener('click', startGame);
     dom.btnTutReplay.addEventListener('click', startTutorial);
     dom.btnTutTitle.addEventListener('click', returnToTitle);
+    dom.btnL2Arcade.addEventListener('click', startGame);
+    dom.btnL2Replay.addEventListener('click', startLevel2);
+    dom.btnL2Title.addEventListener('click', returnToTitle);
     dom.btnPause.addEventListener('click', togglePause);
     dom.btnMute.addEventListener('click', () => audio.toggleMute());
     dom.btnCloudStretch.addEventListener('click', () => {
@@ -2072,8 +2157,8 @@
       }
     }
 
-    // 6. Visible Tutorial Destination Beacon (solid island + completion check)
-    if (gameState.goal.active && gameState.mode === 'tutorial') {
+    // 6. Visible Destination Beacon (Tutorial & Level 2 Goal Island)
+    if (gameState.goal.active && (gameState.mode === 'tutorial' || gameState.mode === 'level2')) {
       const g = gameState.goal;
       g.phase += dt * 3;
       const gTopY = g.y - g.height * 0.42;
@@ -2089,9 +2174,13 @@
         pl.vy = 0;
         pl.grounded = true;
       }
-      // Trigger tutorial completion upon reaching the Goal Beacon archway
+      // Trigger level completion upon reaching the Goal Beacon archway
       if (Math.abs(pl.x - g.x) <= g.width * 0.46 && Math.abs(pl.y - (gTopY - 26)) <= 54) {
-        completeTutorial();
+        if (gameState.mode === 'level2') {
+          completeLevel2();
+        } else {
+          completeTutorial();
+        }
         return;
       }
     }
@@ -2173,7 +2262,12 @@
       }
     } else {
       d.active = false;
-      const rechargeRate = gameState.mode === 'tutorial' ? CONFIG.tutorialRechargeRate : CONFIG.dilationRechargeRate;
+      const rechargeRate =
+        gameState.mode === 'tutorial'
+          ? CONFIG.tutorialRechargeRate
+          : gameState.mode === 'level2'
+          ? CONFIG.level2RechargeRate
+          : CONFIG.dilationRechargeRate;
       d.energy = Math.min(d.maxEnergy, d.energy + rechargeRate * dt);
       if (d.cooldownLock && d.energy >= CONFIG.dilationMinRestart) {
         d.cooldownLock = false;
@@ -2578,7 +2672,31 @@
   function updateSpawners(dt) {
     // Easy tutorial level stays peaceful with zero enemies and gentle replenishment
     if (gameState.mode === 'tutorial') {
+      // Level 2: faster, shorter-lived replacement clouds + occasional sky-cinder
+    if (gameState.mode === 'level2') {
       const sp = gameState.spawners;
+      sp.cloudTimer -= dt;
+      if (sp.cloudTimer <= 0) {
+        if (gameState.entities.driftingClouds.length < 4) {
+          spawnDriftingCloud({
+            width: rand(76, 94),
+            speed: rand(38, 54),
+            duration: rand(7.5, 10.5),
+          });
+        }
+        sp.cloudTimer = 1.8;
+      }
+      sp.enemyTimer -= dt;
+      if (sp.enemyTimer <= 0) {
+        if (gameState.entities.enemies.length < 3) {
+          spawnEnemy('cinder');
+        }
+        sp.enemyTimer = 4.5;
+      }
+      return;
+    }
+
+    const sp = gameState.spawners;
       sp.cloudTimer -= dt;
       if (sp.cloudTimer <= 0) {
         if (gameState.entities.driftingClouds.length < 3) {
@@ -2592,6 +2710,30 @@
           });
         }
         sp.cloudTimer = 2.0;
+      }
+      return;
+    }
+
+    // Level 2: faster, shorter-lived replacement clouds + occasional sky-cinder
+    if (gameState.mode === 'level2') {
+      const sp = gameState.spawners;
+      sp.cloudTimer -= dt;
+      if (sp.cloudTimer <= 0) {
+        if (gameState.entities.driftingClouds.length < 4) {
+          spawnDriftingCloud({
+            width: rand(76, 94),
+            speed: rand(38, 54),
+            duration: rand(7.5, 10.5),
+          });
+        }
+        sp.cloudTimer = 1.8;
+      }
+      sp.enemyTimer -= dt;
+      if (sp.enemyTimer <= 0) {
+        if (gameState.entities.enemies.length < 3) {
+          spawnEnemy('cinder');
+        }
+        sp.enemyTimer = 4.5;
       }
       return;
     }
@@ -2738,7 +2880,7 @@
       return;
     }
 
-    if (gameState.mode === 'tutorial') {
+    if (gameState.mode === 'tutorial' || gameState.mode === 'level2') {
       gameState.tutorial.elapsed += dt;
     }
 

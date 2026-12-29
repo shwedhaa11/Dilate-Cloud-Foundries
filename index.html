@@ -136,6 +136,9 @@
           <button id="btn-tutorial" class="btn-primary" type="button">
             PLAY TUTORIAL
           </button>
+          <button id="btn-level2" class="btn-secondary cta-arcade" type="button">
+            LEVEL 2
+          </button>
           <button id="btn-start" class="btn-secondary cta-arcade" type="button">
             PLAY ARCADE
           </button>
@@ -219,9 +222,33 @@
           </div>
         </div>
         <div class="menu-stack">
-          <button id="btn-tut-arcade" class="btn-primary" type="button">PLAY ARCADE</button>
+          <button id="btn-tut-level2" class="btn-primary" type="button">NEXT: LEVEL 2</button>
+          <button id="btn-tut-arcade" class="btn-secondary" type="button">PLAY ARCADE</button>
           <button id="btn-tut-replay" class="btn-secondary" type="button">REPLAY TUTORIAL</button>
           <button id="btn-tut-title" class="btn-ghost" type="button">RETURN TO TITLE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level 2 Complete Overlay -->
+    <section id="overlay-level2-complete" class="overlay" aria-label="Level 2 Complete" aria-hidden="true">
+      <div class="overlay-card compact-card">
+        <div class="eyebrow">SKY-GAUNTLET CLEARED</div>
+        <h2 class="overlay-heading">Level 2 Complete!</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="hud-label">SCORE</span>
+            <strong id="l2-score">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">TIME</span>
+            <strong id="l2-time">0.0s</strong>
+          </div>
+        </div>
+        <div class="menu-stack">
+          <button id="btn-l2-arcade" class="btn-primary" type="button">PLAY ARCADE</button>
+          <button id="btn-l2-replay" class="btn-secondary" type="button">REPLAY LEVEL 2</button>
+          <button id="btn-l2-title" class="btn-ghost" type="button">RETURN TO TITLE</button>
         </div>
       </div>
     </section>
