@@ -104,8 +104,10 @@
     tutorialHintText: document.getElementById('tutorial-hint-text'),
     tutScore: document.getElementById('tut-score'),
     tutTime: document.getElementById('tut-time'),
+    tutEnergyBonus: document.getElementById('tut-energy-bonus'),
     l2Score: document.getElementById('l2-score'),
     l2Time: document.getElementById('l2-time'),
+    l2EnergyBonus: document.getElementById('l2-energy-bonus'),
 
     titleBest: document.getElementById('title-best'),
     goScore: document.getElementById('go-score'),
@@ -849,6 +851,11 @@
     audio.playShiftUp();
   }
 
+  function computeEnergyEfficiencyBonus(maxBonus) {
+    const ratio = clamp(gameState.dilation.energy / Math.max(1, gameState.dilation.maxEnergy), 0, 1);
+    return Math.round(ratio * maxBonus);
+  }
+
   function completeLevel2() {
     if (gameState.tutorial.completed) return;
     gameState.tutorial.completed = true;
@@ -856,7 +863,13 @@
     gameState.dilation.active = false;
     audio.updateDilationHum(false, 0);
 
+    const clearBonus = 1000;
+    const energyBonus = computeEnergyEfficiencyBonus(600);
+    const totalBonus = clearBonus + energyBonus;
     const g = gameState.goal;
+    addScore(totalBonus, g.x, g.y - 44, '#ffe066', false);
+    spawnFloatingText(g.x, g.y - 72, `ENERGY BONUS +${energyBonus}`, '#4de3ff', 13);
+
     spawnRing(g.x, g.y - 34, 160, '#ffe066', 0.65, 4);
     spawnRing(g.x, g.y - 34, 110, '#4de3ff', 0.5, 3);
     spawnParticles(g.x, g.y - 34, 26, '#ffe066', 90, 270, 3, 6.5, 0.35, 0.85);
@@ -865,6 +878,8 @@
 
     dom.l2Score.textContent = String(gameState.score);
     dom.l2Time.textContent = `${gameState.tutorial.elapsed.toFixed(1)}s`;
+    dom.l2EnergyBonus.textContent = `+${energyBonus}`;
+    updateHud(true);
     syncOverlays();
   }
 
@@ -888,8 +903,14 @@
     gameState.dilation.active = false;
     audio.updateDilationHum(false, 0);
 
-    // Celebratory golden & cyan confetti burst at the Goal Beacon
+    const clearBonus = 500;
+    const energyBonus = computeEnergyEfficiencyBonus(300);
+    const totalBonus = clearBonus + energyBonus;
     const g = gameState.goal;
+    addScore(totalBonus, g.x, g.y - 44, '#ffe066', false);
+    spawnFloatingText(g.x, g.y - 72, `ENERGY BONUS +${energyBonus}`, '#4de3ff', 13);
+
+    // Celebratory golden & cyan confetti burst at the Goal Beacon
     spawnRing(g.x, g.y - 34, 150, '#ffe066', 0.65, 4);
     spawnRing(g.x, g.y - 34, 100, '#4de3ff', 0.5, 3);
     spawnParticles(g.x, g.y - 34, 24, '#ffe066', 90, 260, 3, 6.5, 0.35, 0.85);
@@ -898,6 +919,8 @@
 
     dom.tutScore.textContent = String(gameState.score);
     dom.tutTime.textContent = `${gameState.tutorial.elapsed.toFixed(1)}s`;
+    dom.tutEnergyBonus.textContent = `+${energyBonus}`;
+    updateHud(true);
     syncOverlays();
   }
 
@@ -1436,12 +1459,16 @@
       } else {
         if (pl.y < b.y) {
           // Landed on top of the moving block
+          const wasAirborne = !pl.grounded;
           pl.y = b.y - bHalfH - pHalfH;
           if (pl.vy > 0) pl.vy = 0;
           pl.grounded = true;
           pl.isFalling = false;
           pl.fallDistance = 0;
           pl.x = clamp(pl.x + b.dx, pHalfW + 14, view.width - pHalfW - 14);
+          if (wasAirborne && !b.hazard) {
+            addScore(75, pl.x, b.y - bHalfH - 18, '#ffe066', false);
+          }
         } else {
           // Bonked head on bottom of the moving block
           pl.y = b.y + bHalfH + pHalfH;
