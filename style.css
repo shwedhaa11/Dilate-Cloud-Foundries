@@ -54,6 +54,10 @@ body {
   cursor: crosshair;
 }
 
+#game-canvas.pointer-cloud {
+  cursor: pointer;
+}
+
 .hidden {
   display: none !important;
 }
@@ -341,6 +345,108 @@ body {
     rgba(10, 18, 30, 0.65) 25%
   );
   pointer-events: none;
+}
+
+/* ==================== SELECTED CLOUD INSPECTOR ==================== */
+.cloud-inspector {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+  width: 214px;
+  padding: 10px 14px 12px;
+  border-radius: 12px;
+  background: var(--slate-glass);
+  border: 1.5px solid rgba(255, 214, 102, 0.65);
+  box-shadow:
+    0 10px 26px rgba(14, 40, 72, 0.34),
+    0 0 18px rgba(77, 227, 255, 0.25);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  z-index: 12;
+  transition: border-color 0.2s ease, opacity 0.2s ease;
+}
+
+.cloud-inspector.warning {
+  border-color: #ff9d47;
+  box-shadow:
+    0 10px 26px rgba(14, 40, 72, 0.34),
+    0 0 18px rgba(255, 157, 71, 0.35);
+}
+
+.inspector-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.inspector-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+}
+
+.inspector-state {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #0e2438;
+  background: var(--cyan);
+}
+
+.inspector-state.warning {
+  background: #ff9d47;
+}
+
+.inspector-state.dilated {
+  background: #8bf2ff;
+}
+
+.inspector-time-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.inspector-time {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  color: var(--text-main);
+}
+
+.inspector-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(6, 18, 32, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.inspector-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4de3ff, #63d9a8);
+  transition: width 0.08s linear;
+}
+
+.inspector-fill.warning {
+  background: linear-gradient(90deg, #ff7847, #ffd15c);
+}
+
+@media (max-width: 720px) {
+  .cloud-inspector {
+    right: 12px;
+    bottom: 84px;
+    width: 184px;
+    padding: 8px 11px 10px;
+  }
 }
 
 /* ==================== OVERLAYS ==================== */

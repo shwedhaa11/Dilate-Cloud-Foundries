@@ -65,6 +65,12 @@
     dilationBar: document.getElementById('hud-dilation-bar'),
     dilationState: document.getElementById('hud-dilation-state'),
 
+    cloudInspector: document.getElementById('cloud-inspector'),
+    inspectorName: document.getElementById('inspector-name'),
+    inspectorState: document.getElementById('inspector-state'),
+    inspectorTime: document.getElementById('inspector-time'),
+    inspectorBar: document.getElementById('inspector-bar'),
+
     overlayTitle: document.getElementById('overlay-title'),
     overlayPause: document.getElementById('overlay-pause'),
     overlayGameover: document.getElementById('overlay-gameover'),
@@ -199,6 +205,11 @@
 
     playGraze() {
       this.playTone({ type: 'sine', freq: 980, endFreq: 1320, duration: 0.06, gain: 0.03 });
+    },
+
+    playCloudSelect() {
+      this.playTone({ type: 'sine', freq: 620, endFreq: 920, duration: 0.1, gain: 0.06 });
+      this.playTone({ type: 'triangle', freq: 930, endFreq: 1180, duration: 0.09, gain: 0.035, delay: 0.03 });
     },
 
     playJump() {
@@ -396,6 +407,9 @@
         rings: [],
         driftingClouds: [],
       },
+
+      selectedCloudId: null,
+      hoveredCloudId: null,
 
       particles: [],
       floatingTexts: [],
@@ -619,6 +633,9 @@
     dom.hud.setAttribute('aria-hidden', String(!showHud));
     dom.gaugeWrap.classList.toggle('visible', showHud);
     dom.gaugeWrap.setAttribute('aria-hidden', String(!showHud));
+    if (!showHud) {
+      dom.cloudInspector.classList.add('hidden');
+    }
 
     dom.titleBest.textContent = String(gameState.bestScore);
   }
@@ -670,6 +687,8 @@
     gameState.entities.ingots.length = 0;
     gameState.entities.rings.length = 0;
     gameState.entities.driftingClouds.length = 0;
+    gameState.selectedCloudId = null;
+    gameState.hoveredCloudId = null;
     gameState.particles.length = 0;
     gameState.floatingTexts.length = 0;
 
@@ -728,6 +747,9 @@
     gameState.entities.enemies.length = 0;
     gameState.entities.ingots.length = 0;
     gameState.floatingTexts.length = 0;
+    gameState.selectedCloudId = null;
+    gameState.hoveredCloudId = null;
+    canvas.classList.remove('pointer-cloud');
     audio.updateDilationHum(false, 0);
     syncOverlays();
   }
@@ -1006,6 +1028,43 @@
     }
   }
 
+  function findCloudAtPoint(px, py) {
+    const clouds = gameState.entities.driftingClouds;
+    for (let i = clouds.length - 1; i >= 0; i--) {
+      const cl = clouds[i];
+      if (cl.state === 'dispersing' || cl.state === 'dispersed') continue;
+      const rx = cl.width * 0.52 * cl.scale + 8;
+      const ry = cl.height * 0.62 * cl.scale + 8;
+      const dx = px - cl.x;
+      const dy = py - cl.y;
+      if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1) {
+        return cl;
+      }
+    }
+    return null;
+  }
+
+  function getSelectedCloud() {
+    if (gameState.selectedCloudId === null) return null;
+    const clouds = gameState.entities.driftingClouds;
+    for (let i = 0; i < clouds.length; i++) {
+      if (clouds[i].id === gameState.selectedCloudId) {
+        return clouds[i];
+      }
+    }
+    return null;
+  }
+
+  function selectCloud(cloud) {
+    if (!cloud) {
+      gameState.selectedCloudId = null;
+      return;
+    }
+    gameState.selectedCloudId = cloud.id;
+    spawnRing(cloud.x, cloud.y, Math.max(cloud.width, cloud.height) * 0.68, '#ffd15c', 0.34, 2.5);
+    audio.playCloudSelect();
+  }
+
   function stabilizeCloud(cloud, amount, awardPoints = true) {
     if (cloud.state === 'dispersing' || cloud.state === 'dispersed') return false;
     const prevState = cloud.state;
@@ -1097,15 +1156,47 @@
 
     canvas.addEventListener('mousemove', (e) => {
       const rect = canvas.getBoundingClientRect();
-      gameState.input.mouseX = e.clientX - rect.left;
-      gameState.input.mouseY = e.clientY - rect.top;
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      gameState.input.mouseX = mx;
+      gameState.input.mouseY = my;
       gameState.input.mouseMoved = true;
+
+      if (gameState.phase === 'playing') {
+        const hitCloud = findCloudAtPoint(mx, my);
+        gameState.hoveredCloudId = hitCloud ? hitCloud.id : null;
+        canvas.classList.toggle('pointer-cloud', Boolean(hitCloud));
+      } else {
+        gameState.hoveredCloudId = null;
+        canvas.classList.remove('pointer-cloud');
+      }
     });
 
     canvas.addEventListener('mousedown', (e) => {
       if (gameState.phase !== 'playing') return;
       audio.ensure();
-      if (e.button === 0) gameState.input.mouseFire = true;
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      gameState.input.mouseX = mx;
+      gameState.input.mouseY = my;
+
+      if (e.button === 0) {
+        const hitCloud = findCloudAtPoint(mx, my);
+        if (hitCloud) {
+          // Clicking a cloud selects it and highlights its remaining lifetime
+          selectCloud(hitCloud);
+          gameState.input.mouseFire = false;
+          updateHud(true);
+        } else {
+          // Clicking empty sky clears selection and fires normally
+          if (gameState.selectedCloudId !== null) {
+            gameState.selectedCloudId = null;
+            updateHud(true);
+          }
+          gameState.input.mouseFire = true;
+        }
+      }
       if (e.button === 2) gameState.input.mouseDilate = true;
     });
 
@@ -1865,6 +1956,12 @@
         cl.alpha = clamp(1 - cl.disperseProgress, 0, 1);
         if (cl.disperseProgress >= 1) {
           cl.state = 'dispersed';
+          if (gameState.selectedCloudId === cl.id) {
+            gameState.selectedCloudId = null;
+          }
+          if (gameState.hoveredCloudId === cl.id) {
+            gameState.hoveredCloudId = null;
+          }
           clouds.splice(i, 1);
         }
       }
@@ -3178,6 +3275,79 @@
       ctx.quadraticCurveTo(0, -cl.height * 0.44, cl.width * 0.34, -cl.height * 0.34);
       ctx.stroke();
 
+      // Mouse hover / selection highlight ring & corner brackets
+      const isSelected = cl.id === gameState.selectedCloudId;
+      const isHovered = cl.id === gameState.hoveredCloudId && !isSelected;
+
+      if (isHovered) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.ellipse(0, -cl.height * 0.04, cl.width * 0.56, cl.height * 0.64, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      if (isSelected) {
+        const pulse = 1 + Math.sin(gameState.time * 6) * 0.04;
+        const rx = cl.width * 0.58 * pulse;
+        const ry = cl.height * 0.68 * pulse;
+
+        ctx.save();
+        ctx.shadowColor = isWarning ? '#ff9d47' : '#ffd15c';
+        ctx.shadowBlur = 18;
+        ctx.strokeStyle = isWarning ? '#ffad54' : '#ffe066';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, -cl.height * 0.04, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Crisp cyan corner selection brackets
+        const bx = cl.width * 0.60;
+        const by = cl.height * 0.68;
+        const len = 11;
+        ctx.strokeStyle = '#5ce6ff';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        // Top-left
+        ctx.moveTo(-bx, -by + len); ctx.lineTo(-bx, -by); ctx.lineTo(-bx + len, -by);
+        // Top-right
+        ctx.moveTo(bx - len, -by); ctx.lineTo(bx, -by); ctx.lineTo(bx, -by + len);
+        // Bottom-left
+        ctx.moveTo(-bx, by - len); ctx.lineTo(-bx, by); ctx.lineTo(-bx + len, by);
+        // Bottom-right
+        ctx.moveTo(bx - len, by); ctx.lineTo(bx, by); ctx.lineTo(bx, by - len);
+        ctx.stroke();
+        ctx.restore();
+
+        // Bold floating lifetime badge right above the selected cloud
+        const labelText = `CLOUD #${pad2(cl.id)} · ${cl.timeLeft.toFixed(1)}s`;
+        const tagY = -cl.height * 0.88 - 10;
+        ctx.save();
+        ctx.font = "700 12px 'Cascadia Mono', Consolas, monospace";
+        const tw = ctx.measureText(labelText).width || 110;
+        const pillW = tw + 18;
+        const pillH = 22;
+        ctx.fillStyle = 'rgba(18, 40, 68, 0.9)';
+        ctx.strokeStyle = isWarning ? '#ff9d47' : '#ffe066';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-pillW * 0.5, tagY - pillH * 0.5, pillW, pillH, 999);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isWarning ? '#ffd08a' : '#fff7d6';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(labelText, 0, tagY + 0.5);
+        ctx.restore();
+      }
+
       // Sleek diegetic duration meter underneath each active cloud
       if (cl.state === 'drifting' || cl.state === 'warning') {
         const barW = Math.max(42, cl.width * 0.5);
@@ -3291,6 +3461,25 @@
       dom.dilationState.classList.toggle('low', label === 'VENTING' || label === 'LOW');
       dom.gaugeWrap.classList.toggle('dilating', label === 'ACTIVE');
     }
+
+    // Selected cloud lifetime inspector panel
+    const sel = gameState.phase === 'playing' || gameState.phase === 'paused' ? getSelectedCloud() : null;
+    if (sel) {
+      dom.cloudInspector.classList.remove('hidden');
+      const isWarn = sel.state === 'warning';
+      const stateLabel = sel.dilated ? 'DILATED' : sel.state.toUpperCase();
+      const pct = Math.round(clamp(sel.timeLeft / sel.duration, 0, 1) * 100);
+      dom.inspectorName.textContent = `CLOUD #${pad2(sel.id)}`;
+      dom.inspectorState.textContent = stateLabel;
+      dom.inspectorState.classList.toggle('warning', isWarn && !sel.dilated);
+      dom.inspectorState.classList.toggle('dilated', sel.dilated);
+      dom.inspectorTime.textContent = `${sel.timeLeft.toFixed(1)}s / ${sel.duration.toFixed(0)}s`;
+      dom.inspectorBar.style.width = `${pct}%`;
+      dom.inspectorBar.classList.toggle('warning', isWarn && !sel.dilated);
+      dom.cloudInspector.classList.toggle('warning', isWarn && !sel.dilated);
+    } else {
+      dom.cloudInspector.classList.add('hidden');
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -3336,6 +3525,8 @@
         vy: Math.round(gameState.player.vy),
         grounded: gameState.player.grounded,
         groundY: getGroundY(),
+        selectedCloudId: gameState.selectedCloudId,
+        hoveredCloudId: gameState.hoveredCloudId,
         driftingClouds: gameState.entities.driftingClouds.map((c) => ({
           id: c.id,
           x: Math.round(c.x),
