@@ -44,8 +44,8 @@
     dilationRechargeRate: 20,  // Energy per second while inactive
     tutorialMaxEnergy: 150,    // Generous energy pool in the easy tutorial level
     tutorialRechargeRate: 36,  // Fast calm recharge in tutorial mode
-    level2MaxEnergy: 70,       // Tight, limited energy pool in challenging Level 2
-    level2RechargeRate: 10,    // Slower energy recharge in Level 2
+    level2MaxEnergy: 90,       // Balanced energy pool in Level 2
+    level2RechargeRate: 15,    // Moderate energy recharge in Level 2
     dilationMinRestart: 20,    // Threshold to unlock after draining dry
     dilationTimeScale: 0.25,   // Time multiplier inside the dilation ring
     cloudMinDuration: 5,       // Minimum compressed cloud lifetime (s)
@@ -829,40 +829,39 @@
     gameState.goal.active = true;
     gameState.goal.phase = 0;
 
-    // Narrower, faster drifting clouds with shorter lifetimes across wider gaps
+    // Moderately paced drifting clouds with fair platform widths
     const platforms = [
-      { x: view.width * 0.24, y: Math.max(155, deckY - 102), width: 92, speed: 40, duration: 9.5, dir: 1 },
-      { x: view.width * 0.44, y: Math.max(150, deckY - 188), width: 84, speed: 46, duration: 8.5, dir: -1 },
-      { x: view.width * 0.64, y: Math.max(145, deckY - 266), width: 78, speed: 52, duration: 8.0, dir: 1 },
-      { x: view.width * 0.76, y: Math.max(145, deckY - 160), width: 88, speed: 42, duration: 9.0, dir: -1 },
+      { x: view.width * 0.24, y: Math.max(155, deckY - 102), width: 112, speed: 28, duration: 13.5, dir: 1 },
+      { x: view.width * 0.44, y: Math.max(150, deckY - 184), width: 104, speed: 32, duration: 12.0, dir: -1 },
+      { x: view.width * 0.64, y: Math.max(145, deckY - 258), width: 98, speed: 36, duration: 11.5, dir: 1 },
+      { x: view.width * 0.76, y: Math.max(145, deckY - 158), width: 108, speed: 30, duration: 12.5, dir: -1 },
     ];
     for (let i = 0; i < platforms.length; i++) {
       spawnDriftingCloud({ ...platforms[i], instant: true });
     }
 
-    // Two patrolling sky-cinders guarding the upper ascent
-    spawnEnemy('cinder', { x: view.width * 0.56, y: Math.max(130, deckY - 235) });
-    spawnEnemy('cinder', { x: view.width * 0.80, y: Math.max(130, deckY - 255) });
+    // One patrolling sky-cinder guarding the upper ascent
+    spawnEnemy('cinder', { x: view.width * 0.60, y: Math.max(130, deckY - 235) });
 
-    // Moving Sky-Forge Obstacle Blocks with 3 distinct movement patterns
+    // Moving Sky-Forge Obstacle Blocks
     spawnMovingBlock({
       pattern: 'vertical',
       x: view.width * 0.34,
       y: Math.max(150, deckY - 145),
-      width: 58,
+      width: 64,
       height: 30,
-      rangeY: 58,
-      speed: 2.2,
+      rangeY: 52,
+      speed: 1.8,
       hazard: false,
     });
     spawnMovingBlock({
       pattern: 'horizontal',
       x: view.width * 0.55,
       y: Math.max(145, deckY - 224),
-      width: 66,
-      height: 28,
-      rangeX: 95,
-      speed: 2.0,
+      width: 62,
+      height: 26,
+      rangeX: 75,
+      speed: 1.5,
       hazard: true,
     });
   }
