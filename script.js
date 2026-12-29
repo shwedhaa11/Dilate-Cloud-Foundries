@@ -805,20 +805,22 @@
     gameState.goal.active = true;
     gameState.goal.phase = 0;
 
-    // Gentle, wide, very slow-moving cloud staircase leading right to the Goal Beacon
+    // Gentle, wide, very slow-moving 4-cloud staircase leading to the destination cloud
     const steps = [
-      { x: view.width * 0.28, y: Math.max(165, deckY - 92), width: 162, speed: 6, duration: 38, dir: 1 },
-      { x: view.width * 0.48, y: Math.max(160, deckY - 168), width: 168, speed: 5, duration: 40, dir: -1 },
-      { x: view.width * 0.68, y: Math.max(155, deckY - 236), width: 164, speed: 6, duration: 40, dir: 1 },
+      { x: view.width * 0.24, y: Math.max(175, deckY - 82), width: 158, speed: 6, duration: 38, dir: 1 },
+      { x: view.width * 0.40, y: Math.max(165, deckY - 144), width: 162, speed: 5, duration: 40, dir: -1 },
+      { x: view.width * 0.56, y: Math.max(155, deckY - 204), width: 160, speed: 6, duration: 40, dir: 1 },
+      { x: view.width * 0.72, y: Math.max(150, deckY - 252), width: 156, speed: 5, duration: 40, dir: -1 },
     ];
     for (let i = 0; i < steps.length; i++) {
       spawnDriftingCloud({ ...steps[i], instant: true });
     }
 
     // Welcoming Aether Ingot breadcrumbs guiding the jump arc toward the Goal
-    spawnIngot(view.width * 0.28, Math.max(115, deckY - 148));
-    spawnIngot(view.width * 0.48, Math.max(115, deckY - 224));
-    spawnIngot(view.width * 0.68, Math.max(115, deckY - 292));
+    spawnIngot(view.width * 0.24, Math.max(115, deckY - 138));
+    spawnIngot(view.width * 0.40, Math.max(115, deckY - 200));
+    spawnIngot(view.width * 0.56, Math.max(115, deckY - 260));
+    spawnIngot(view.width * 0.72, Math.max(115, deckY - 308));
   }
 
   function seedLevel2() {
