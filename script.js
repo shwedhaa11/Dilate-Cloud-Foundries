@@ -505,6 +505,7 @@
         ingots: [],
         rings: [],
         driftingClouds: [],
+        movingBlocks: [],
         energyBeams: [],
       },
 
@@ -799,6 +800,39 @@
     // Two patrolling sky-cinders guarding the upper ascent
     spawnEnemy('cinder', { x: view.width * 0.56, y: Math.max(130, deckY - 235) });
     spawnEnemy('cinder', { x: view.width * 0.80, y: Math.max(130, deckY - 255) });
+
+    // Moving Sky-Forge Obstacle Blocks with 3 distinct movement patterns
+    spawnMovingBlock({
+      pattern: 'vertical',
+      x: view.width * 0.34,
+      y: Math.max(150, deckY - 145),
+      width: 58,
+      height: 30,
+      rangeY: 58,
+      speed: 2.2,
+      hazard: false,
+    });
+    spawnMovingBlock({
+      pattern: 'horizontal',
+      x: view.width * 0.55,
+      y: Math.max(145, deckY - 224),
+      width: 66,
+      height: 28,
+      rangeX: 95,
+      speed: 2.0,
+      hazard: true,
+    });
+    spawnMovingBlock({
+      pattern: 'orbit',
+      x: view.width * 0.74,
+      y: Math.max(140, deckY - 250),
+      width: 52,
+      height: 28,
+      rangeX: 54,
+      rangeY: 42,
+      speed: 2.3,
+      hazard: true,
+    });
   }
 
   function startLevel2() {
@@ -943,6 +977,7 @@
     gameState.entities.ingots.length = 0;
     gameState.entities.rings.length = 0;
     gameState.entities.driftingClouds.length = 0;
+    gameState.entities.movingBlocks.length = 0;
     gameState.entities.energyBeams.length = 0;
     gameState.selectedCloudId = null;
     gameState.hoveredCloudId = null;
@@ -1316,6 +1351,104 @@
     ];
     for (let i = 0; i < presets.length; i++) {
       spawnDriftingCloud({ ...presets[i], instant: true });
+    }
+  }
+
+  let nextMovingBlockId = 1;
+
+  function spawnMovingBlock(options = {}) {
+    const block = {
+      id: nextMovingBlockId++,
+      pattern: options.pattern || 'horizontal', // 'horizontal' | 'vertical' | 'orbit'
+      anchorX: options.x !== undefined ? options.x : view.width * 0.5,
+      anchorY: options.y !== undefined ? options.y : view.height * 0.5,
+      x: options.x !== undefined ? options.x : view.width * 0.5,
+      y: options.y !== undefined ? options.y : view.height * 0.5,
+      dx: 0,
+      dy: 0,
+      width: options.width || 60,
+      height: options.height || 28,
+      rangeX: options.rangeX !== undefined ? options.rangeX : 80,
+      rangeY: options.rangeY !== undefined ? options.rangeY : 50,
+      speed: options.speed !== undefined ? options.speed : 2.0,
+      phase: options.phase !== undefined ? options.phase : rand(0, Math.PI * 2),
+      hazard: Boolean(options.hazard),
+      dilated: false,
+    };
+    gameState.entities.movingBlocks.push(block);
+    return block;
+  }
+
+  function updateMovingBlocks(dt) {
+    const blocks = gameState.entities.movingBlocks;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      b.dilated = isInsideDilation(b.x, b.y);
+      const localDt = dt * (b.dilated ? gameState.dilation.timeScale : 1);
+      b.phase += localDt * b.speed;
+
+      const prevX = b.x;
+      const prevY = b.y;
+      if (b.pattern === 'horizontal') {
+        b.x = b.anchorX + Math.sin(b.phase) * b.rangeX;
+        b.y = b.anchorY;
+      } else if (b.pattern === 'vertical') {
+        b.x = b.anchorX;
+        b.y = b.anchorY + Math.sin(b.phase) * b.rangeY;
+      } else if (b.pattern === 'orbit') {
+        b.x = b.anchorX + Math.cos(b.phase) * b.rangeX;
+        b.y = b.anchorY + Math.sin(b.phase) * b.rangeY;
+      }
+      b.dx = b.x - prevX;
+      b.dy = b.y - prevY;
+    }
+  }
+
+  function resolveMovingBlockCollisions() {
+    const blocks = gameState.entities.movingBlocks;
+    if (blocks.length === 0) return;
+    const pl = gameState.player;
+    const pHalfW = pl.halfW;
+    const pHalfH = pl.height * 0.5;
+
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const bHalfW = b.width * 0.5;
+      const bHalfH = b.height * 0.5;
+
+      const overlapX = (pHalfW + bHalfW) - Math.abs(pl.x - b.x);
+      const overlapY = (pHalfH + bHalfH) - Math.abs(pl.y - b.y);
+      if (overlapX <= 0 || overlapY <= 0) continue;
+
+      if (b.hazard) {
+        damagePlayer(b.x, b.y);
+      }
+
+      // Resolve along the minimum penetration axis (AABB)
+      if (overlapX < overlapY) {
+        if (pl.x < b.x) {
+          pl.x = b.x - bHalfW - pHalfW;
+          if (pl.vx > 0) pl.vx = 0;
+        } else {
+          pl.x = b.x + bHalfW + pHalfW;
+          if (pl.vx < 0) pl.vx = 0;
+        }
+      } else {
+        if (pl.y < b.y) {
+          // Landed on top of the moving block
+          pl.y = b.y - bHalfH - pHalfH;
+          if (pl.vy > 0) pl.vy = 0;
+          pl.grounded = true;
+          pl.isFalling = false;
+          pl.fallDistance = 0;
+          pl.x = clamp(pl.x + b.dx, pHalfW + 14, view.width - pHalfW - 14);
+        } else {
+          // Bonked head on bottom of the moving block
+          pl.y = b.y + bHalfH + pHalfH;
+          if (pl.vy < 0) pl.vy = 0;
+          spawnParticles(pl.x, b.y + bHalfH, 4, '#ffd15c', 30, 90, 1.8, 3.2, 0.14, 0.3);
+        }
+      }
     }
   }
 
@@ -2185,6 +2318,9 @@
       }
     }
 
+    // 6B. Solid AABB collision against Moving Obstacle Blocks
+    resolveMovingBlockCollisions();
+
     // 7. Character secondary motion (squash/stretch recovery, run cycle, scarf, blink)
     pl.scaleX = lerp(pl.scaleX, 1, clamp(dt * 12, 0, 1));
     pl.scaleY = lerp(pl.scaleY, 1, clamp(dt * 12, 0, 1));
@@ -2901,6 +3037,7 @@
     }
 
     updateDriftingClouds(dt);
+    updateMovingBlocks(dt);
     updatePlayer(dt);
     updateDilation(dt);
     updateSpawners(dt);
@@ -4396,6 +4533,74 @@
     ctx.restore();
   }
 
+  function drawMovingBlocks() {
+    const blocks = gameState.entities.movingBlocks;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const hw = b.width * 0.5;
+      const hh = b.height * 0.5;
+
+      ctx.save();
+      // Subtle dashed movement rail showing the block's pattern path
+      ctx.strokeStyle = b.hazard ? 'rgba(255, 130, 62, 0.28)' : 'rgba(56, 98, 138, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      if (b.pattern === 'horizontal') {
+        ctx.moveTo(b.anchorX - b.rangeX, b.anchorY);
+        ctx.lineTo(b.anchorX + b.rangeX, b.anchorY);
+      } else if (b.pattern === 'vertical') {
+        ctx.moveTo(b.anchorX, b.anchorY - b.rangeY);
+        ctx.lineTo(b.anchorX, b.anchorY + b.rangeY);
+      } else if (b.pattern === 'orbit') {
+        ctx.ellipse(b.anchorX, b.anchorY, b.rangeX, b.rangeY, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(b.x, b.y);
+      if (b.dilated) {
+        ctx.shadowColor = '#4de3ff';
+        ctx.shadowBlur = 14;
+      } else if (b.hazard) {
+        ctx.shadowColor = '#ff7b3a';
+        ctx.shadowBlur = 10;
+      }
+
+      // Main cartoon iron/brass block body
+      ctx.fillStyle = b.dilated ? '#45b7d6' : b.hazard ? '#592e2e' : '#405d7d';
+      ctx.strokeStyle = b.dilated ? '#c8f8ff' : '#1b2c3e';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, b.width, b.height, 7);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.stroke();
+
+      // Hazard molten stripes OR neutral brass trim plate
+      if (b.hazard) {
+        ctx.fillStyle = '#ff7a38';
+        for (let sx = -hw + 8; sx < hw - 8; sx += 14) {
+          ctx.fillRect(sx, -hh + 5, 7, b.height - 10);
+        }
+      } else {
+        ctx.fillStyle = '#f0bc5e';
+        ctx.fillRect(-hw + 6, -hh + 4, b.width - 12, 5);
+      }
+
+      // Corner rivets
+      ctx.fillStyle = '#fff0c2';
+      for (const rx of [-hw + 6, hw - 6]) {
+        for (const ry of [-hh + 6, hh - 6]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.save();
 
@@ -4417,6 +4622,7 @@
     drawCloudDeck();
     drawGoalBeacon();
     drawDriftingClouds();
+    drawMovingBlocks();
     drawDilationField();
     drawIngots();
     drawBullets();
@@ -4616,6 +4822,13 @@
         canStretch: !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudStretchEnergyCost,
         canCompress: !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudCompressEnergyCost,
         enemiesCount: gameState.entities.enemies.length,
+        movingBlocks: gameState.entities.movingBlocks.map((b) => ({
+          id: b.id,
+          pattern: b.pattern,
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          hazard: b.hazard,
+        })),
         goal: gameState.goal.active ? { x: Math.round(gameState.goal.x), y: Math.round(gameState.goal.y), active: true } : null,
         tutorial: { ...gameState.tutorial },
         x: Math.round(gameState.player.x),
