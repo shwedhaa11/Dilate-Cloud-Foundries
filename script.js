@@ -42,6 +42,8 @@
     dilationMaxEnergy: 100,
     dilationDrainRate: 28,     // Energy per second while active
     dilationRechargeRate: 20,  // Energy per second while inactive
+    tutorialMaxEnergy: 150,    // Generous energy pool in the easy tutorial level
+    tutorialRechargeRate: 36,  // Fast calm recharge in tutorial mode
     dilationMinRestart: 20,    // Threshold to unlock after draining dry
     dilationTimeScale: 0.25,   // Time multiplier inside the dilation ring
     cloudMinDuration: 5,       // Minimum compressed cloud lifetime (s)
@@ -92,6 +94,13 @@
     overlayTitle: document.getElementById('overlay-title'),
     overlayPause: document.getElementById('overlay-pause'),
     overlayGameover: document.getElementById('overlay-gameover'),
+    overlayTutorialComplete: document.getElementById('overlay-tutorial-complete'),
+
+    tutorialBanner: document.getElementById('tutorial-banner'),
+    tutorialStepBadge: document.getElementById('tutorial-step-badge'),
+    tutorialHintText: document.getElementById('tutorial-hint-text'),
+    tutScore: document.getElementById('tut-score'),
+    tutTime: document.getElementById('tut-time'),
 
     titleBest: document.getElementById('title-best'),
     goScore: document.getElementById('go-score'),
@@ -100,12 +109,16 @@
     goKills: document.getElementById('go-kills'),
     newBestBadge: document.getElementById('new-best-badge'),
 
+    btnTutorial: document.getElementById('btn-tutorial'),
     btnStart: document.getElementById('btn-start'),
     btnResume: document.getElementById('btn-resume'),
     btnRestartPause: document.getElementById('btn-restart-pause'),
     btnTitlePause: document.getElementById('btn-title-pause'),
     btnRetry: document.getElementById('btn-retry'),
     btnTitleGo: document.getElementById('btn-title-go'),
+    btnTutArcade: document.getElementById('btn-tut-arcade'),
+    btnTutReplay: document.getElementById('btn-tut-replay'),
+    btnTutTitle: document.getElementById('btn-tut-title'),
     btnPause: document.getElementById('btn-pause'),
     btnMute: document.getElementById('btn-mute'),
     iconSoundOn: document.getElementById('icon-sound-on'),
@@ -338,6 +351,10 @@
         pl.y = clamp(pl.y, minY, groundCenterY);
       }
     }
+
+    if (gameState && gameState.goal && gameState.goal.active) {
+      positionTutorialGoal();
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -377,7 +394,8 @@
   function createInitialState() {
     const best = loadBestScore();
     return {
-      phase: 'title',          // 'title' | 'playing' | 'paused' | 'gameover'
+      phase: 'title',          // 'title' | 'playing' | 'paused' | 'gameover' | 'tutorial_complete'
+      mode: 'arcade',          // 'arcade' | 'tutorial'
       score: 0,
       bestScore: best,
       newBest: false,
@@ -387,6 +405,23 @@
       combo: 0,
       comboTimer: 0,
       maxCombo: 0,
+
+      tutorial: {
+        moved: false,
+        cloudLanded: false,
+        cloudStretched: false,
+        elapsed: 0,
+        completed: false,
+      },
+
+      goal: {
+        active: false,
+        x: view.width * 0.86,
+        y: getGroundY() - 280,
+        width: 150,
+        height: 44,
+        phase: 0,
+      },
 
       time: 0,
       lastTimestamp: 0,
@@ -681,16 +716,83 @@
     dom.overlayGameover.classList.toggle('visible', p === 'gameover');
     dom.overlayGameover.setAttribute('aria-hidden', String(p !== 'gameover'));
 
+    dom.overlayTutorialComplete.classList.toggle('visible', p === 'tutorial_complete');
+    dom.overlayTutorialComplete.setAttribute('aria-hidden', String(p !== 'tutorial_complete'));
+
     const showHud = p === 'playing' || p === 'paused';
     dom.hud.classList.toggle('visible', showHud);
     dom.hud.setAttribute('aria-hidden', String(!showHud));
     dom.gaugeWrap.classList.toggle('visible', showHud);
     dom.gaugeWrap.setAttribute('aria-hidden', String(!showHud));
+    dom.tutorialBanner.classList.toggle('hidden', !(showHud && gameState.mode === 'tutorial'));
     if (!showHud) {
       dom.cloudInspector.classList.add('hidden');
     }
 
     dom.titleBest.textContent = String(gameState.bestScore);
+  }
+
+  function positionTutorialGoal() {
+    const deckY = getGroundY();
+    gameState.goal.x = Math.min(view.width - 104, view.width * 0.86);
+    gameState.goal.y = Math.max(175, deckY - 270);
+    gameState.goal.width = clamp(view.width * 0.12, 128, 168);
+    gameState.goal.height = 42;
+  }
+
+  function seedTutorialLevel() {
+    const deckY = getGroundY();
+    positionTutorialGoal();
+    gameState.goal.active = true;
+    gameState.goal.phase = 0;
+
+    // Gentle, wide, very slow-moving cloud staircase leading right to the Goal Beacon
+    const steps = [
+      { x: view.width * 0.28, y: Math.max(165, deckY - 92), width: 162, speed: 6, duration: 38, dir: 1 },
+      { x: view.width * 0.48, y: Math.max(160, deckY - 168), width: 168, speed: 5, duration: 40, dir: -1 },
+      { x: view.width * 0.68, y: Math.max(155, deckY - 236), width: 164, speed: 6, duration: 40, dir: 1 },
+    ];
+    for (let i = 0; i < steps.length; i++) {
+      spawnDriftingCloud({ ...steps[i], instant: true });
+    }
+
+    // Welcoming Aether Ingot breadcrumbs guiding the jump arc toward the Goal
+    spawnIngot(view.width * 0.28, Math.max(115, deckY - 148));
+    spawnIngot(view.width * 0.48, Math.max(115, deckY - 224));
+    spawnIngot(view.width * 0.68, Math.max(115, deckY - 292));
+  }
+
+  function startTutorial() {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    audio.ensure();
+    gameState.mode = 'tutorial';
+    resetRunState();
+    gameState.phase = 'playing';
+    syncOverlays();
+    updateHud(true);
+    audio.playShiftUp();
+  }
+
+  function completeTutorial() {
+    if (gameState.tutorial.completed) return;
+    gameState.tutorial.completed = true;
+    gameState.phase = 'tutorial_complete';
+    gameState.dilation.active = false;
+    audio.updateDilationHum(false, 0);
+
+    // Celebratory golden & cyan confetti burst at the Goal Beacon
+    const g = gameState.goal;
+    spawnRing(g.x, g.y - 34, 150, '#ffe066', 0.65, 4);
+    spawnRing(g.x, g.y - 34, 100, '#4de3ff', 0.5, 3);
+    spawnParticles(g.x, g.y - 34, 24, '#ffe066', 90, 260, 3, 6.5, 0.35, 0.85);
+    spawnParticles(g.x, g.y - 34, 18, '#4de3ff', 80, 240, 2.5, 5.5, 0.3, 0.75);
+    audio.playShiftUp();
+
+    dom.tutScore.textContent = String(gameState.score);
+    dom.tutTime.textContent = `${gameState.tutorial.elapsed.toFixed(1)}s`;
+    syncOverlays();
   }
 
   function resetRunState() {
@@ -709,17 +811,26 @@
     gameState.stats.ingots = 0;
     gameState.stats.grazes = 0;
 
+    const isTutorial = gameState.mode === 'tutorial';
     gameState.dilation.active = false;
     gameState.dilation.radius = 0;
     gameState.dilation.alpha = 0;
-    gameState.dilation.energy = CONFIG.dilationMaxEnergy;
+    gameState.dilation.maxEnergy = isTutorial ? CONFIG.tutorialMaxEnergy : CONFIG.dilationMaxEnergy;
+    gameState.dilation.energy = gameState.dilation.maxEnergy;
     gameState.dilation.cooldownLock = false;
     gameState.dilation.energyPulseTimer = 0;
     gameState.dilation.compressPulseTimer = 0;
     gameState.dilation.energyDeniedTimer = 0;
 
+    gameState.tutorial.moved = false;
+    gameState.tutorial.cloudLanded = false;
+    gameState.tutorial.cloudStretched = false;
+    gameState.tutorial.elapsed = 0;
+    gameState.tutorial.completed = false;
+    gameState.goal.active = false;
+
     const pl = gameState.player;
-    pl.x = view.width * 0.5;
+    pl.x = isTutorial ? Math.max(82, view.width * 0.13) : view.width * 0.5;
     pl.y = getGroundY() - pl.height * 0.5;
     pl.vx = 0;
     pl.vy = 0;
@@ -763,14 +874,19 @@
     gameState.spawners.ingotTimer = 1.8;
     gameState.spawners.cloudTimer = 3.0;
 
-    // Seed an inviting set of drifting cloud objects across the sky
-    seedInitialDriftingClouds();
+    if (isTutorial) {
+      seedTutorialLevel();
+      spawnRing(pl.x, pl.y, 110, '#ffe066', 0.55);
+    } else {
+      // Seed an inviting set of drifting cloud objects across the sky
+      seedInitialDriftingClouds();
 
-    // Seed inviting jump-reachable ingots along the cloud deck
-    const deckY = getGroundY();
-    spawnIngot(view.width * 0.34, deckY - 125);
-    spawnIngot(view.width * 0.66, deckY - 125);
-    spawnRing(pl.x, pl.y, 120, '#5ce6ff', 0.55);
+      // Seed inviting jump-reachable ingots along the cloud deck
+      const deckY = getGroundY();
+      spawnIngot(view.width * 0.34, deckY - 125);
+      spawnIngot(view.width * 0.66, deckY - 125);
+      spawnRing(pl.x, pl.y, 120, '#5ce6ff', 0.55);
+    }
 
     // Force fresh HUD sync
     gameState.hudCache.score = -1;
@@ -784,6 +900,7 @@
       document.activeElement.blur();
     }
     audio.ensure();
+    gameState.mode = 'arcade';
     resetRunState();
     gameState.phase = 'playing';
     syncOverlays();
@@ -816,6 +933,8 @@
     gameState.floatingTexts.length = 0;
     gameState.selectedCloudId = null;
     gameState.hoveredCloudId = null;
+    gameState.goal.active = false;
+    gameState.mode = 'arcade';
     canvas.classList.remove('pointer-cloud');
     audio.updateDilationHum(false, 0);
     syncOverlays();
@@ -1236,6 +1355,9 @@
         });
       }
       spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.76, `+${step.toFixed(1)}s · -${cost} EN`, '#5ce6ff', 13);
+      if (gameState.mode === 'tutorial') {
+        gameState.tutorial.cloudStretched = true;
+      }
       audio.playCloudStretch();
     } else {
       const cost = CONFIG.cloudCompressEnergyCost;
@@ -1531,12 +1653,16 @@
     }, { passive: true });
 
     // UI Buttons
+    dom.btnTutorial.addEventListener('click', startTutorial);
     dom.btnStart.addEventListener('click', startGame);
     dom.btnResume.addEventListener('click', togglePause);
-    dom.btnRestartPause.addEventListener('click', startGame);
+    dom.btnRestartPause.addEventListener('click', () => (gameState.mode === 'tutorial' ? startTutorial() : startGame()));
     dom.btnTitlePause.addEventListener('click', returnToTitle);
     dom.btnRetry.addEventListener('click', startGame);
     dom.btnTitleGo.addEventListener('click', returnToTitle);
+    dom.btnTutArcade.addEventListener('click', startGame);
+    dom.btnTutReplay.addEventListener('click', startTutorial);
+    dom.btnTutTitle.addEventListener('click', returnToTitle);
     dom.btnPause.addEventListener('click', togglePause);
     dom.btnMute.addEventListener('click', () => audio.toggleMute());
     dom.btnCloudStretch.addEventListener('click', () => {
@@ -1661,6 +1787,7 @@
 
     if (moveX !== 0) {
       pl.facing = moveX;
+      if (gameState.mode === 'tutorial') gameState.tutorial.moved = true;
       const reversing = pl.vx !== 0 && Math.sign(pl.vx) !== moveX;
       const baseAccel = pl.grounded ? CONFIG.playerAccel : CONFIG.playerAirAccel;
       const accel = reversing ? baseAccel * CONFIG.playerTurnAccelMult : baseAccel;
@@ -1835,6 +1962,7 @@
 
       if (wasAirborne) {
         pl.landings += 1;
+        if (gameState.mode === 'tutorial') gameState.tutorial.cloudLanded = true;
         const isNewCloudHop = pl.lastLandedCloudId !== null && pl.lastLandedCloudId !== cl.id;
         pl.lastLandedCloudId = cl.id;
 
@@ -1934,7 +2062,31 @@
       }
     }
 
-    // 5. Character secondary motion (squash/stretch recovery, run cycle, scarf, blink)
+    // 6. Visible Tutorial Destination Beacon (solid island + completion check)
+    if (gameState.goal.active && gameState.mode === 'tutorial') {
+      const g = gameState.goal;
+      g.phase += dt * 3;
+      const gTopY = g.y - g.height * 0.42;
+      const gHalfW = g.width * 0.48;
+      if (
+        pl.vy >= 0 &&
+        pl.x >= g.x - gHalfW &&
+        pl.x <= g.x + gHalfW &&
+        prevFeetY <= gTopY + 18 &&
+        currFeetY >= gTopY
+      ) {
+        pl.y = gTopY - pl.height * 0.5;
+        pl.vy = 0;
+        pl.grounded = true;
+      }
+      // Trigger tutorial completion upon reaching the Goal Beacon archway
+      if (Math.abs(pl.x - g.x) <= g.width * 0.46 && Math.abs(pl.y - (gTopY - 26)) <= 54) {
+        completeTutorial();
+        return;
+      }
+    }
+
+    // 7. Character secondary motion (squash/stretch recovery, run cycle, scarf, blink)
     pl.scaleX = lerp(pl.scaleX, 1, clamp(dt * 12, 0, 1));
     pl.scaleY = lerp(pl.scaleY, 1, clamp(dt * 12, 0, 1));
     pl.bank = lerp(pl.bank, clamp(pl.vx / CONFIG.playerMaxSpeed, -1, 1), clamp(dt * 10, 0, 1));
@@ -2011,7 +2163,8 @@
       }
     } else {
       d.active = false;
-      d.energy = Math.min(d.maxEnergy, d.energy + CONFIG.dilationRechargeRate * dt);
+      const rechargeRate = gameState.mode === 'tutorial' ? CONFIG.tutorialRechargeRate : CONFIG.dilationRechargeRate;
+      d.energy = Math.min(d.maxEnergy, d.energy + rechargeRate * dt);
       if (d.cooldownLock && d.energy >= CONFIG.dilationMinRestart) {
         d.cooldownLock = false;
       }
@@ -2413,6 +2566,26 @@
   }
 
   function updateSpawners(dt) {
+    // Easy tutorial level stays peaceful with zero enemies and gentle replenishment
+    if (gameState.mode === 'tutorial') {
+      const sp = gameState.spawners;
+      sp.cloudTimer -= dt;
+      if (sp.cloudTimer <= 0) {
+        if (gameState.entities.driftingClouds.length < 3) {
+          const deckY = getGroundY();
+          spawnDriftingCloud({
+            x: view.width * 0.48,
+            y: Math.max(160, deckY - 168),
+            width: 168,
+            speed: 5,
+            duration: 40,
+          });
+        }
+        sp.cloudTimer = 2.0;
+      }
+      return;
+    }
+
     const sp = gameState.spawners;
     sp.enemyTimer -= dt;
     if (sp.enemyTimer <= 0) {
@@ -2553,6 +2726,10 @@
     if (gameState.phase !== 'playing') {
       updateFx(dt);
       return;
+    }
+
+    if (gameState.mode === 'tutorial') {
+      gameState.tutorial.elapsed += dt;
     }
 
     // Brief hit-stop freeze for juicy impacts
@@ -3948,6 +4125,125 @@
     }
   }
 
+  function drawGoalBeacon() {
+    if (!gameState.goal.active) return;
+    const g = gameState.goal;
+    const w = g.width;
+    const h = g.height;
+    const bob = Math.sin(gameState.time * 2.2) * 3;
+    const y = g.y + bob;
+    const topY = y - h * 0.42;
+
+    ctx.save();
+    // Rising luminous golden-cyan sky pillar so the destination is unmistakable
+    const pillar = ctx.createLinearGradient(0, topY - 220, 0, topY);
+    pillar.addColorStop(0, 'rgba(255, 224, 102, 0)');
+    pillar.addColorStop(0.55, 'rgba(255, 224, 102, 0.16)');
+    pillar.addColorStop(1, 'rgba(77, 227, 255, 0.34)');
+    ctx.fillStyle = pillar;
+    ctx.fillRect(g.x - w * 0.28, topY - 220, w * 0.56, 220);
+
+    // Golden-cyan celebratory archway gate
+    ctx.save();
+    ctx.translate(g.x, topY);
+    ctx.strokeStyle = '#ffd15c';
+    ctx.shadowColor = '#ffe066';
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, -18, w * 0.26, Math.PI, 0);
+    ctx.lineTo(w * 0.26, 0);
+    ctx.moveTo(-w * 0.26, -18);
+    ctx.lineTo(-w * 0.26, 0);
+    ctx.stroke();
+
+    // Inner glowing portal shimmer
+    ctx.shadowBlur = 0;
+    const portalGrad = ctx.createRadialGradient(0, -22, 4, 0, -22, w * 0.24);
+    portalGrad.addColorStop(0, 'rgba(255, 250, 210, 0.85)');
+    portalGrad.addColorStop(0.55, 'rgba(77, 227, 255, 0.45)');
+    portalGrad.addColorStop(1, 'rgba(77, 227, 255, 0)');
+    ctx.fillStyle = portalGrad;
+    ctx.beginPath();
+    ctx.arc(0, -18, w * 0.23, Math.PI, 0);
+    ctx.lineTo(w * 0.23, 0);
+    ctx.lineTo(-w * 0.23, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Floating rotating Aether Star inside the Goal arch
+    ctx.save();
+    ctx.translate(0, -26 + Math.sin(gameState.time * 4) * 4);
+    ctx.rotate(gameState.time * 1.6);
+    ctx.fillStyle = '#fff5be';
+    ctx.strokeStyle = '#c47b1e';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = i % 2 === 0 ? 11 : 5;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Floating GOAL banner pill right above the arch
+    const tagY = -w * 0.26 - 38;
+    ctx.font = "700 12px 'Cascadia Mono', Consolas, monospace";
+    ctx.fillStyle = '#ffd15c';
+    ctx.strokeStyle = '#1f3b59';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-34, tagY - 11, 68, 22, 999);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#162c42';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('GOAL ★', 0, tagY + 0.5);
+    ctx.restore();
+
+    // Fluffy cloud island base beneath the finish deck
+    const puffs = [
+      { ox: -0.34, oy: 0.14, r: 0.26 },
+      { ox: -0.06, oy: 0.10, r: 0.34 },
+      { ox: 0.22, oy: 0.12, r: 0.30 },
+      { ox: 0.40, oy: 0.18, r: 0.22 },
+    ];
+    ctx.fillStyle = '#cbe7fb';
+    for (let i = 0; i < puffs.length; i++) {
+      ctx.beginPath();
+      ctx.arc(g.x + puffs[i].ox * w, y + puffs[i].oy * h + 8, puffs[i].r * w * 0.58, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < puffs.length; i++) {
+      ctx.beginPath();
+      ctx.arc(g.x + puffs[i].ox * w, y + puffs[i].oy * h, puffs[i].r * w * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Solid golden brass checkered finish platform
+    ctx.fillStyle = '#ffe066';
+    ctx.strokeStyle = '#24415e';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(g.x - w * 0.48, topY, w * 0.96, 10, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#264363';
+    for (let k = 0; k < 5; k++) {
+      if (k % 2 === 0) {
+        ctx.fillRect(g.x - w * 0.42 + k * (w * 0.17), topY + 2, w * 0.13, 6);
+      }
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -3967,6 +4263,7 @@
 
     // Active gameplay layer
     drawCloudDeck();
+    drawGoalBeacon();
     drawDriftingClouds();
     drawDilationField();
     drawIngots();
@@ -4099,6 +4396,24 @@
     } else {
       dom.cloudInspector.classList.add('hidden');
     }
+
+    // Friendly rotating tutorial step banner
+    if (gameState.mode === 'tutorial' && (gameState.phase === 'playing' || gameState.phase === 'paused')) {
+      const tut = gameState.tutorial;
+      if (!tut.moved) {
+        dom.tutorialStepBadge.textContent = 'STEP 1 / 4';
+        dom.tutorialHintText.textContent = 'Move right with D or Arrow Right toward the clouds';
+      } else if (!tut.cloudLanded) {
+        dom.tutorialStepBadge.textContent = 'STEP 2 / 4';
+        dom.tutorialHintText.textContent = 'Press Space to jump onto a slow brass-topped cloud';
+      } else if (!tut.cloudStretched) {
+        dom.tutorialStepBadge.textContent = 'STEP 3 / 4';
+        dom.tutorialHintText.textContent = 'Click a cloud & click + STRETCH (or press E) to extend it';
+      } else {
+        dom.tutorialStepBadge.textContent = 'FINAL STEP';
+        dom.tutorialHintText.textContent = 'Hop up to the glowing Golden GOAL ★ island!';
+      }
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -4133,6 +4448,7 @@
     window.DILATE_CLOUD_FOUNDRIES = {
       getState: () => ({
         phase: gameState.phase,
+        mode: gameState.mode,
         score: gameState.score,
         bestScore: gameState.bestScore,
         shift: gameState.shift,
@@ -4141,6 +4457,9 @@
         maxDilationEnergy: Math.round(gameState.dilation.maxEnergy),
         canStretch: !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudStretchEnergyCost,
         canCompress: !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudCompressEnergyCost,
+        enemiesCount: gameState.entities.enemies.length,
+        goal: gameState.goal.active ? { x: Math.round(gameState.goal.x), y: Math.round(gameState.goal.y), active: true } : null,
+        tutorial: { ...gameState.tutorial },
         x: Math.round(gameState.player.x),
         y: Math.round(gameState.player.y),
         vx: Math.round(gameState.player.vx),

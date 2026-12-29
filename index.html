@@ -66,6 +66,12 @@
       </div>
     </header>
 
+    <!-- Tutorial Guide Banner (shown only in Tutorial Level) -->
+    <div id="tutorial-banner" class="tutorial-banner hidden" aria-live="polite">
+      <span id="tutorial-step-badge" class="tutorial-step-badge">TUTORIAL</span>
+      <span id="tutorial-hint-text" class="tutorial-hint-text">Move with A / D or Arrow Keys</span>
+    </div>
+
     <!-- Bottom Dilation Energy Gauge -->
     <div id="gauge-wrap" class="gauge-wrap" aria-hidden="true">
       <div class="gauge-meta">
@@ -127,8 +133,11 @@
         </p>
 
         <div class="cta-row">
-          <button id="btn-start" class="btn-primary" type="button">
-            PLAY NOW
+          <button id="btn-tutorial" class="btn-primary" type="button">
+            PLAY TUTORIAL
+          </button>
+          <button id="btn-start" class="btn-secondary cta-arcade" type="button">
+            PLAY ARCADE
           </button>
         </div>
 
@@ -188,6 +197,29 @@
         <div class="menu-stack">
           <button id="btn-retry" class="btn-primary" type="button">RE-LAUNCH</button>
           <button id="btn-title-go" class="btn-ghost" type="button">RETURN TO TITLE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tutorial Complete Overlay -->
+    <section id="overlay-tutorial-complete" class="overlay" aria-label="Tutorial Complete" aria-hidden="true">
+      <div class="overlay-card compact-card">
+        <div class="eyebrow">GOAL REACHED</div>
+        <h2 class="overlay-heading">Tutorial Complete!</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="hud-label">SCORE</span>
+            <strong id="tut-score">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">TIME</span>
+            <strong id="tut-time">0.0s</strong>
+          </div>
+        </div>
+        <div class="menu-stack">
+          <button id="btn-tut-arcade" class="btn-primary" type="button">PLAY ARCADE</button>
+          <button id="btn-tut-replay" class="btn-secondary" type="button">REPLAY TUTORIAL</button>
+          <button id="btn-tut-title" class="btn-ghost" type="button">RETURN TO TITLE</button>
         </div>
       </div>
     </section>

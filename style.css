@@ -725,7 +725,54 @@ body {
 }
 
 .cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
   margin-bottom: 24px;
+}
+
+.cta-arcade {
+  padding: 13px 24px;
+}
+
+/* ==================== TUTORIAL BANNER ==================== */
+.tutorial-banner {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--slate-glass);
+  border: 1.5px solid rgba(255, 224, 102, 0.65);
+  box-shadow: 0 8px 22px rgba(12, 34, 62, 0.34);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  z-index: 11;
+  max-width: calc(100vw - 32px);
+}
+
+.tutorial-step-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffd15c, #4de3ff);
+  color: #112438;
+  white-space: nowrap;
+}
+
+.tutorial-hint-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  letter-spacing: 0.02em;
 }
 
 .btn-primary,
