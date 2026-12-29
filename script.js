@@ -41,6 +41,7 @@
     cloudMinDuration: 5,       // Minimum compressed cloud lifetime (s)
     cloudMaxDuration: 40,      // Maximum stretched cloud lifetime (s)
     cloudDilateStep: 3.5,      // Seconds added (stretch) or removed (compress) per step
+    cloudStretchEnergyCost: 15,// Dilation energy consumed per cloud stretch
     grazeRadius: 34,
     shiftBaseQuota: 10,
     shiftQuotaStep: 4,
@@ -228,6 +229,11 @@
       this.playTone({ type: 'sine', freq: 440, endFreq: 190, duration: 0.12, gain: 0.04, delay: 0.025 });
     },
 
+    playEnergyDenied() {
+      this.playTone({ type: 'sawtooth', freq: 170, endFreq: 120, duration: 0.12, gain: 0.045 });
+      this.playTone({ type: 'sawtooth', freq: 150, endFreq: 105, duration: 0.12, gain: 0.04, delay: 0.09 });
+    },
+
     playJump() {
       this.playTone({ type: 'triangle', freq: 270, endFreq: 560, duration: 0.14, gain: 0.07 });
       this.playTone({ type: 'sine', freq: 420, endFreq: 740, duration: 0.11, gain: 0.04, delay: 0.02 });
@@ -386,6 +392,8 @@
         alpha: 0,
         cooldownLock: false,
         timeScale: CONFIG.dilationTimeScale,
+        energyPulseTimer: 0,
+        energyDeniedTimer: 0,
       },
 
       player: {
@@ -422,6 +430,7 @@
         ingots: [],
         rings: [],
         driftingClouds: [],
+        energyBeams: [],
       },
 
       selectedCloudId: null,
@@ -677,6 +686,8 @@
     gameState.dilation.alpha = 0;
     gameState.dilation.energy = CONFIG.dilationMaxEnergy;
     gameState.dilation.cooldownLock = false;
+    gameState.dilation.energyPulseTimer = 0;
+    gameState.dilation.energyDeniedTimer = 0;
 
     const pl = gameState.player;
     pl.x = view.width * 0.5;
@@ -703,6 +714,7 @@
     gameState.entities.ingots.length = 0;
     gameState.entities.rings.length = 0;
     gameState.entities.driftingClouds.length = 0;
+    gameState.entities.energyBeams.length = 0;
     gameState.selectedCloudId = null;
     gameState.hoveredCloudId = null;
     gameState.particles.length = 0;
@@ -1087,19 +1099,55 @@
     audio.playCloudSelect();
   }
 
+  function spawnEnergyBeam(fromX, fromY, cloud, color = '#4de3ff', duration = 0.42) {
+    gameState.entities.energyBeams.push({
+      fromX,
+      fromY,
+      cloudId: cloud.id,
+      toX: cloud.x,
+      toY: cloud.y,
+      color,
+      life: duration,
+      maxLife: duration,
+      seed: rand(0, Math.PI * 2),
+    });
+  }
+
   function dilateCloud(cloud, deltaSeconds) {
     if (!cloud || cloud.state === 'dispersing' || cloud.state === 'dispersed') return false;
     const isStretch = deltaSeconds > 0;
     const step = Math.abs(deltaSeconds);
 
     if (isStretch) {
+      const cost = CONFIG.cloudStretchEnergyCost;
+      // Check dilation energy availability before stretching
+      if (gameState.dilation.cooldownLock || gameState.dilation.energy < cost) {
+        gameState.dilation.energyDeniedTimer = 0.35;
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `NEED ${cost} EN`, '#ff6259', 13);
+        audio.playEnergyDenied();
+        updateHud(true);
+        return false;
+      }
+
+      if (cloud.duration >= CONFIG.cloudMaxDuration && cloud.timeLeft >= CONFIG.cloudMaxDuration) {
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, 'MAX DURATION', '#ffd15c', 12);
+        return false;
+      }
+
+      // Consume dilation energy
+      gameState.dilation.energy = Math.max(0, gameState.dilation.energy - cost);
+      gameState.dilation.energyPulseTimer = 0.38;
+      if (gameState.dilation.energy <= 0) {
+        gameState.dilation.cooldownLock = true;
+      }
+
       const nextDuration = clamp(cloud.duration + step, CONFIG.cloudMinDuration, CONFIG.cloudMaxDuration);
       cloud.duration = nextDuration;
       cloud.timeLeft = Math.min(cloud.duration, cloud.timeLeft + step);
       cloud.dilationRatio = cloud.duration / cloud.baseDuration;
-      cloud.managedFlash = 0.32;
-      cloud.stretchScaleX = 1.24;
-      cloud.stretchScaleY = 0.86;
+      cloud.managedFlash = 0.48;
+      cloud.stretchScaleX = 1.32;
+      cloud.stretchScaleY = 0.80;
 
       // Update width & slow horizontal drift slightly as cloud stretches
       cloud.width = clamp(cloud.baseWidth * lerp(0.84, 1.32, (cloud.dilationRatio - 0.5) / 1.5), 74, 220);
@@ -1110,9 +1158,28 @@
         cloud.state = 'drifting';
       }
 
-      spawnRing(cloud.x, cloud.y, cloud.width * 0.78, '#4de3ff', 0.38, 2.6);
-      spawnParticles(cloud.x, cloud.y, 7, '#7cf3ff', 40, 125, 2, 4.2, 0.2, 0.45);
-      spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `+${step.toFixed(1)}s STRETCH`, '#5ce6ff', 13);
+      // Rich stretch visual effects: backpack beam, double rings, horizontal sparkle burst
+      const pl = gameState.player;
+      const packX = pl.x - pl.facing * 12;
+      const packY = pl.y + 4;
+      spawnEnergyBeam(packX, packY, cloud, '#4de3ff', 0.42);
+      spawnRing(cloud.x, cloud.y, cloud.width * 0.86, '#4de3ff', 0.42, 3);
+      spawnRing(cloud.x, cloud.y, cloud.width * 0.62, '#ffe066', 0.32, 2.2);
+      for (let s = 0; s < 14; s++) {
+        const side = s % 2 === 0 ? 1 : -1;
+        gameState.particles.push({
+          x: cloud.x + side * rand(4, cloud.width * 0.25),
+          y: cloud.y + rand(-cloud.height * 0.35, cloud.height * 0.35),
+          vx: side * rand(85, 225),
+          vy: rand(-55, 55),
+          size: rand(2.2, 4.8),
+          color: s % 3 === 0 ? '#ffe066' : s % 3 === 1 ? '#ffffff' : '#4de3ff',
+          life: rand(0.28, 0.55),
+          maxLife: 0.55,
+          drag: rand(2.2, 3.6),
+        });
+      }
+      spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.76, `+${step.toFixed(1)}s · -${cost} EN`, '#5ce6ff', 13);
       audio.playCloudStretch();
     } else {
       const nextDuration = clamp(cloud.duration - step, CONFIG.cloudMinDuration, CONFIG.cloudMaxDuration);
@@ -2177,6 +2244,33 @@
     // Screen shake decay
     if (gameState.shake > 0) {
       gameState.shake = Math.max(0, gameState.shake - dt * 34);
+    }
+
+    // Dilation gauge pulse timers
+    if (gameState.dilation.energyPulseTimer > 0) {
+      gameState.dilation.energyPulseTimer = Math.max(0, gameState.dilation.energyPulseTimer - dt);
+    }
+    if (gameState.dilation.energyDeniedTimer > 0) {
+      gameState.dilation.energyDeniedTimer = Math.max(0, gameState.dilation.energyDeniedTimer - dt);
+    }
+
+    // Glowing energy tether beams from backpack to stretched clouds
+    const beams = gameState.entities.energyBeams;
+    const pl = gameState.player;
+    for (let i = beams.length - 1; i >= 0; i--) {
+      const bm = beams[i];
+      bm.life -= dt;
+      if (bm.life <= 0) {
+        beams.splice(i, 1);
+        continue;
+      }
+      bm.fromX = pl.x - pl.facing * 12;
+      bm.fromY = pl.y + 4;
+      const target = gameState.entities.driftingClouds.find((c) => c.id === bm.cloudId);
+      if (target) {
+        bm.toX = target.x;
+        bm.toY = target.y;
+      }
     }
   }
 
@@ -3291,6 +3385,51 @@
     ctx.restore();
   }
 
+  function drawEnergyBeams() {
+    const beams = gameState.entities.energyBeams;
+    if (beams.length === 0) return;
+
+    for (let i = 0; i < beams.length; i++) {
+      const bm = beams[i];
+      const alpha = clamp(bm.life / bm.maxLife, 0, 1);
+      const dx = bm.toX - bm.fromX;
+      const dy = bm.toY - bm.fromY;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      const segments = 10;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Outer luminous cyan aura beam
+      ctx.strokeStyle = bm.color;
+      ctx.shadowColor = bm.color;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 6 * alpha + 1.5;
+      ctx.beginPath();
+      for (let s = 0; s <= segments; s++) {
+        const t = s / segments;
+        const env = Math.sin(t * Math.PI);
+        const wave = Math.sin(t * 14 - gameState.time * 28 + bm.seed) * 10 * env;
+        const px = bm.fromX + dx * t + nx * wave;
+        const py = bm.fromY + dy * t + ny * wave;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Inner bright white-gold energy core
+      ctx.strokeStyle = '#fff9d6';
+      ctx.shadowBlur = 6;
+      ctx.lineWidth = 2.4 * alpha + 0.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function drawRingsParticlesAndText() {
     // Shockwave rings
     const rings = gameState.entities.rings;
@@ -3527,6 +3666,7 @@
     drawBullets();
     drawEnemies();
     drawPlayer();
+    drawEnergyBeams();
     drawRingsParticlesAndText();
 
     // Soft foreground cloud sea framing the bottom edge
@@ -3596,6 +3736,9 @@
       dom.gaugeWrap.classList.toggle('dilating', label === 'ACTIVE');
     }
 
+    dom.gaugeWrap.classList.toggle('energy-pulse', gameState.dilation.energyPulseTimer > 0);
+    dom.gaugeWrap.classList.toggle('energy-denied', gameState.dilation.energyDeniedTimer > 0);
+
     // Selected cloud lifetime inspector panel
     const sel = gameState.phase === 'playing' || gameState.phase === 'paused' ? getSelectedCloud() : null;
     if (sel) {
@@ -3614,6 +3757,13 @@
       dom.inspectorRatio.textContent = `${sel.dilationRatio.toFixed(2)}×`;
       dom.inspectorRatio.classList.toggle('stretched', sel.dilationRatio > 1.03);
       dom.inspectorRatio.classList.toggle('compressed', sel.dilationRatio < 0.97);
+
+      const canStretch =
+        !gameState.dilation.cooldownLock &&
+        gameState.dilation.energy >= CONFIG.cloudStretchEnergyCost &&
+        !(sel.duration >= CONFIG.cloudMaxDuration && sel.timeLeft >= CONFIG.cloudMaxDuration);
+      dom.btnCloudStretch.disabled = !canStretch;
+      dom.btnCloudStretch.classList.toggle('insufficient', !canStretch);
     } else {
       dom.cloudInspector.classList.add('hidden');
     }
