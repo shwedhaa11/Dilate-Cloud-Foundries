@@ -24,7 +24,7 @@
     playerAirDrag: 2.2,        // Light horizontal air drag
     playerGravity: 1650,       // Downward gravitational acceleration (px/s^2)
     playerFallMultiplier: 1.32,// Snappier downward arc after jump apex
-    playerJumpVelocity: 660,   // Initial upward jump impulse (px/s)
+    playerJumpVelocity: 720,   // Initial upward jump impulse (~157px max height)
     playerJumpCut: 0.52,       // Short-hop multiplier when releasing Space early
     playerMaxFallSpeed: 880,   // Terminal velocity clamp
     playerCoyoteTime: 0.11,    // Grace period for jumping just after leaving ground
@@ -43,6 +43,7 @@
     cloudDilateStep: 3.5,      // Seconds added (stretch) or removed (compress) per step
     cloudStretchEnergyCost: 15,// Dilation energy consumed per cloud stretch
     cloudCompressEnergyCost: 10,// Dilation energy consumed per cloud compression
+    cloudStableRatio: 0.35,    // Above this % lifetime, clouds are solid usable platforms
     grazeRadius: 34,
     shiftBaseQuota: 10,
     shiftQuotaStep: 4,
@@ -408,6 +409,8 @@
         height: CONFIG.playerHeight,
         facing: 1,             // 1 = right, -1 = left
         grounded: true,
+        standingCloudId: null,
+        dropThroughTimer: 0,
         coyoteTimer: 0,
         jumpBuffer: 0,
         jumpHeld: false,
@@ -699,6 +702,8 @@
     pl.vy = 0;
     pl.facing = 1;
     pl.grounded = true;
+    pl.standingCloudId = null;
+    pl.dropThroughTimer = 0;
     pl.coyoteTimer = 0;
     pl.jumpBuffer = 0;
     pl.jumpHeld = false;
@@ -1029,6 +1034,7 @@
       dilationRatio: 1,
       age: 0,
       state: options.instant ? 'drifting' : 'forming', // 'forming' | 'drifting' | 'warning' | 'dispersing' | 'dispersed'
+      isPlatform: Boolean(options.instant),
       alpha: options.instant ? 1 : 0,
       dilated: false,
       managedFlash: 0,
@@ -1052,14 +1058,29 @@
     return cloud;
   }
 
+  function isCloudStablePlatform(cloud) {
+    return Boolean(
+      cloud &&
+      cloud.state === 'drifting' &&
+      cloud.timeLeft > cloud.duration * CONFIG.cloudStableRatio
+    );
+  }
+
+  function getCloudPlatformSurface(cloud) {
+    return {
+      topY: cloud.y - cloud.height * 0.36 * cloud.scale * cloud.stretchScaleY,
+      halfW: cloud.width * 0.44 * cloud.scale * cloud.stretchScaleX,
+    };
+  }
+
   function seedInitialDriftingClouds() {
     const deckY = getGroundY();
     const presets = [
-      { x: view.width * 0.22, y: Math.max(150, deckY - 125), width: 132, speed: 20, duration: 18, dir: 1 },
-      { x: view.width * 0.50, y: Math.max(150, deckY - 210), width: 148, speed: 16, duration: 22, dir: -1 },
-      { x: view.width * 0.78, y: Math.max(150, deckY - 135), width: 118, speed: 24, duration: 15, dir: -1 },
-      { x: view.width * 0.36, y: Math.max(130, view.height * 0.34), width: 106, speed: 28, duration: 14, dir: 1 },
-      { x: view.width * 0.68, y: Math.max(130, view.height * 0.31), width: 126, speed: 18, duration: 20, dir: -1 },
+      { x: view.width * 0.22, y: Math.max(150, deckY - 106), width: 138, speed: 18, duration: 18, dir: 1 },
+      { x: view.width * 0.50, y: Math.max(150, deckY - 208), width: 152, speed: 15, duration: 22, dir: -1 },
+      { x: view.width * 0.78, y: Math.max(150, deckY - 114), width: 126, speed: 22, duration: 15, dir: -1 },
+      { x: view.width * 0.35, y: Math.max(130, deckY - 295), width: 118, speed: 24, duration: 14, dir: 1 },
+      { x: view.width * 0.68, y: Math.max(130, deckY - 305), width: 130, speed: 17, duration: 20, dir: -1 },
     ];
     for (let i = 0; i < presets.length; i++) {
       spawnDriftingCloud({ ...presets[i], instant: true });
@@ -1642,24 +1663,41 @@
     }
 
     if (pl.jumpBuffer > 0 && pl.coyoteTimer > 0) {
+      const jumpedFromCloud = pl.standingCloudId !== null;
+      const launchY = pl.y + pl.height * 0.5;
       pl.vy = -CONFIG.playerJumpVelocity;
       pl.grounded = false;
+      pl.standingCloudId = null;
       pl.coyoteTimer = 0;
       pl.jumpBuffer = 0;
       // Cartoon squash-and-stretch on takeoff
       pl.scaleX = 0.80;
       pl.scaleY = 1.24;
-      spawnParticles(pl.x, groundY - 4, 6, '#ffffff', 35, 125, 3, 6.5, 0.22, 0.45);
+      spawnParticles(pl.x, jumpedFromCloud ? launchY : groundY - 4, 6, '#ffffff', 35, 125, 3, 6.5, 0.22, 0.45);
       audio.playJump();
     }
 
+    // Allow dropping down through a temporary cloud platform with S / ArrowDown
+    if (pl.dropThroughTimer > 0) {
+      pl.dropThroughTimer = Math.max(0, pl.dropThroughTimer - dt);
+    }
+    const wantsDropDown = Boolean(keys.KeyS || keys.ArrowDown);
+    if (wantsDropDown && pl.standingCloudId !== null && pl.dropThroughTimer <= 0) {
+      pl.dropThroughTimer = 0.26;
+      pl.standingCloudId = null;
+      pl.grounded = false;
+      pl.vy = Math.max(pl.vy, 90);
+    }
+
     // 3. Gravity & basic vertical physics
+    const prevStandingCloudId = pl.standingCloudId;
     if (!pl.grounded) {
       const gravMult = pl.vy > 0 ? CONFIG.playerFallMultiplier : 1;
       pl.vy = Math.min(CONFIG.playerMaxFallSpeed, pl.vy + CONFIG.playerGravity * gravMult * dt);
     }
 
     // Integrate position
+    const prevFeetY = pl.y + pl.height * 0.5;
     pl.x += pl.vx * dt;
     pl.y += pl.vy * dt;
 
@@ -1681,45 +1719,76 @@
       if (pl.vy < 0) pl.vy = 0;
     }
 
-    // Solid cloud deck & one-way drifting cloud platforms
-    const prevFeetY = (pl.y - pl.vy * dt) + pl.height * 0.5;
+    // 5. Solid cloud deck & stable temporary cloud platforms
     const currFeetY = pl.y + pl.height * 0.5;
-    let landedOnCloud = false;
-    if (pl.vy >= 0) {
+    let landedOnCloud = null;
+
+    if (pl.vy >= 0 && pl.dropThroughTimer <= 0) {
       const clouds = gameState.entities.driftingClouds;
-      for (let i = 0; i < clouds.length; i++) {
-        const cl = clouds[i];
-        if (cl.state === 'dispersing' || cl.state === 'dispersed') continue;
-        const topY = cl.y - cl.height * 0.36;
-        const halfW = cl.width * 0.42;
-        if (
-          pl.x >= cl.x - halfW &&
-          pl.x <= cl.x + halfW &&
-          prevFeetY <= topY + 14 &&
-          currFeetY >= topY
-        ) {
-          const wasAirborne = !pl.grounded;
-          const impactSpeed = pl.vy;
-          pl.y = topY - pl.height * 0.5;
-          pl.vy = 0;
-          pl.grounded = true;
-          landedOnCloud = true;
-          // Ride gently along with the drifting cloud
-          pl.x = clamp(pl.x + cl.vx * dt * (cl.dilated ? gameState.dilation.timeScale : 1), minX, maxX);
-          stabilizeCloud(cl, 4.5 * dt + (wasAirborne ? 3.5 : 0), wasAirborne);
-          if (wasAirborne && impactSpeed > 120) {
-            const squash = clamp(impactSpeed / 850, 0.14, 0.28);
-            pl.scaleX = 1 + squash;
-            pl.scaleY = 1 - squash * 0.85;
-            spawnParticles(pl.x, topY, 6, '#ffffff', 40, 125, 3, 5.5, 0.2, 0.4);
-            audio.playLand();
+
+      // First keep the player smoothly anchored if already riding a stable cloud platform
+      if (prevStandingCloudId !== null) {
+        for (let i = 0; i < clouds.length; i++) {
+          const cl = clouds[i];
+          if (cl.id !== prevStandingCloudId) continue;
+          if (!isCloudStablePlatform(cl)) {
+            // Cloud turned unstable or dispersed underneath the player
+            spawnParticles(pl.x, prevFeetY, 6, '#ffe0b5', 30, 100, 2.5, 5, 0.2, 0.45);
+            spawnFloatingText(pl.x, pl.y - 24, 'UNSTABLE!', '#ffad54', 12);
+            break;
+          }
+          const surf = getCloudPlatformSurface(cl);
+          const halfW = surf.halfW + pl.halfW * 0.35;
+          if (pl.x >= cl.x - halfW && pl.x <= cl.x + halfW) {
+            landedOnCloud = { cl, topY: surf.topY, wasAirborne: false };
           }
           break;
         }
       }
+
+      // Otherwise check landing on top of any stable cloud platform
+      if (!landedOnCloud) {
+        for (let i = 0; i < clouds.length; i++) {
+          const cl = clouds[i];
+          if (!isCloudStablePlatform(cl)) continue;
+          const surf = getCloudPlatformSurface(cl);
+          const halfW = surf.halfW + pl.halfW * 0.35;
+          if (
+            pl.x >= cl.x - halfW &&
+            pl.x <= cl.x + halfW &&
+            prevFeetY <= surf.topY + 16 &&
+            currFeetY >= surf.topY
+          ) {
+            landedOnCloud = { cl, topY: surf.topY, wasAirborne: !pl.grounded };
+            break;
+          }
+        }
+      }
     }
 
-    if (!landedOnCloud) {
+    if (landedOnCloud) {
+      const { cl, topY, wasAirborne } = landedOnCloud;
+      const impactSpeed = pl.vy;
+      pl.y = topY - pl.height * 0.5;
+      pl.vy = 0;
+      pl.grounded = true;
+      pl.standingCloudId = cl.id;
+      // Gently carry the player with the drifting cloud platform
+      pl.x = clamp(pl.x + cl.vx * dt * (cl.dilated ? gameState.dilation.timeScale : 1), minX, maxX);
+
+      // Standing on a stable platform gently keeps it steady & gives a crisp landing cue
+      if (wasAirborne) {
+        stabilizeCloud(cl, 2.2, true);
+        if (impactSpeed > 120) {
+          const squash = clamp(impactSpeed / 850, 0.14, 0.28);
+          pl.scaleX = 1 + squash;
+          pl.scaleY = 1 - squash * 0.85;
+          spawnParticles(pl.x, topY, 6, '#ffffff', 40, 125, 3, 5.5, 0.2, 0.4);
+          audio.playLand();
+        }
+      }
+    } else {
+      pl.standingCloudId = null;
       if (pl.y >= floorCenterY) {
         const wasAirborne = !pl.grounded;
         const impactSpeed = pl.vy;
@@ -2151,15 +2220,17 @@
         cl.timeLeft = Math.min(cl.duration, cl.timeLeft + 4.2 * dt);
       }
 
-      // State machine: forming -> drifting -> warning -> dispersing -> dispersed
+      // State machine: forming -> drifting (usable platform!) -> warning (unstable) -> dispersing -> dispersed
       if (cl.state === 'forming') {
         const p = clamp(cl.age / cl.formDuration, 0, 1);
         cl.scale = lerp(0.18, 1, 1 - Math.pow(1 - p, 3));
         cl.alpha = p;
+        cl.isPlatform = false;
         if (p >= 1) {
           cl.scale = 1;
           cl.alpha = 1;
           cl.state = 'drifting';
+          cl.isPlatform = true;
         }
       } else if (cl.state === 'drifting' || cl.state === 'warning') {
         // Clouds slowly lose duration over time unless managed
@@ -2167,13 +2238,15 @@
 
         if (cl.timeLeft <= 0) {
           cl.state = 'dispersing';
+          cl.isPlatform = false;
           cl.disperseProgress = 0;
           spawnParticles(cl.x, cl.y, 10, '#ffffff', 35, 120, 3, 6.5, 0.35, 0.72);
           if (isPlaying) {
             spawnFloatingText(cl.x, cl.y - 10, 'DISPERSED', '#e6f5ff', 12);
           }
-        } else if (cl.timeLeft <= cl.duration * 0.35) {
+        } else if (cl.timeLeft <= cl.duration * CONFIG.cloudStableRatio) {
           cl.state = 'warning';
+          cl.isPlatform = false;
           cl.shedTimer -= dt;
           if (cl.shedTimer <= 0) {
             cl.shedTimer = rand(0.28, 0.5);
@@ -2192,8 +2265,10 @@
           }
         } else {
           cl.state = 'drifting';
+          cl.isPlatform = true;
         }
       } else if (cl.state === 'dispersing') {
+        cl.isPlatform = false;
         cl.disperseProgress += dt / cl.disperseDuration;
         cl.scale = lerp(1, 1.38, cl.disperseProgress);
         cl.alpha = clamp(1 - cl.disperseProgress, 0, 1);
@@ -3259,14 +3334,24 @@
     const groundY = getGroundY();
     const blinking = pl.invulnTimer > 0 && Math.floor(pl.invulnTimer * 16) % 2 === 0;
     const feetY = pl.y + pl.height * 0.5;
-    const heightAboveGround = Math.max(0, groundY - feetY);
+    let shadowY = groundY;
 
-    // 1. Soft grounding shadow on the cloud deck (shrinks as player jumps higher!)
-    const shadowScale = clamp(1 - heightAboveGround / 280, 0.3, 1);
+    // 1. Soft grounding shadow snaps onto the highest stable cloud platform beneath Pip
+    const clouds = gameState.entities.driftingClouds;
+    for (let i = 0; i < clouds.length; i++) {
+      const cl = clouds[i];
+      if (!isCloudStablePlatform(cl)) continue;
+      const surf = getCloudPlatformSurface(cl);
+      if (pl.x >= cl.x - surf.halfW - 6 && pl.x <= cl.x + surf.halfW + 6 && surf.topY >= feetY - 4 && surf.topY < shadowY) {
+        shadowY = surf.topY;
+      }
+    }
+    const heightAboveSurface = Math.max(0, shadowY - feetY);
+    const shadowScale = clamp(1 - heightAboveSurface / 260, 0.28, 1);
     ctx.save();
     ctx.fillStyle = `rgba(38, 78, 118, ${(0.28 * shadowScale).toFixed(3)})`;
     ctx.beginPath();
-    ctx.ellipse(pl.x, groundY + 3, 20 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(pl.x, shadowY + 2.5, 20 * shadowScale, 5.5 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -3581,18 +3666,48 @@
       }
       ctx.shadowBlur = 0;
 
-      // Subtle flat top platform highlight rim so players know they can stand on it
-      ctx.strokeStyle =
-        cl.dilated
-          ? '#2cd0ff'
-          : isWarning
-          ? '#ff9d47'
-          : 'rgba(62, 126, 178, 0.42)';
-      ctx.lineWidth = cl.dilated || isWarning ? 2.4 : 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-cl.width * 0.34, -cl.height * 0.34);
-      ctx.quadraticCurveTo(0, -cl.height * 0.44, cl.width * 0.34, -cl.height * 0.34);
-      ctx.stroke();
+      // Usable platform deck cap on stable clouds (dashed warning edge when unstable!)
+      const usablePlatform = isCloudStablePlatform(cl);
+      const isPlayerStanding = gameState.player.standingCloudId === cl.id;
+      const deckHalfW = cl.width * 0.43;
+      const deckTopY = -cl.height * 0.36;
+
+      if (usablePlatform) {
+        ctx.save();
+        // Solid brass-and-cream temporary platform landing plank
+        ctx.fillStyle = cl.dilated ? '#7defff' : isPlayerStanding ? '#ffe282' : '#f4c25e';
+        ctx.strokeStyle = cl.dilated ? '#1d6f94' : '#35506c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-deckHalfW, deckTopY, deckHalfW * 2, 7.5, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Subtle sunlit top sheen
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.fillRect(-deckHalfW + 5, deckTopY + 1.2, deckHalfW * 2 - 10, 2);
+
+        // Little brass deck rivets
+        ctx.fillStyle = cl.dilated ? '#2684ad' : '#9c6a26';
+        for (let r = -1; r <= 1; r++) {
+          ctx.beginPath();
+          ctx.arc(r * (deckHalfW * 0.65), deckTopY + 4, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (isWarning) {
+        // Unstable cloud cannot hold weight — show dashed warning outline
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 145, 62, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(-deckHalfW, deckTopY + 2);
+        ctx.lineTo(deckHalfW, deckTopY + 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
       // Mouse hover / selection highlight ring & corner brackets
       const isSelected = cl.id === gameState.selectedCloudId;
@@ -3792,7 +3907,11 @@
     if (sel) {
       dom.cloudInspector.classList.remove('hidden');
       const isWarn = sel.state === 'warning';
-      const stateLabel = sel.dilated ? 'DILATED' : sel.state.toUpperCase();
+      const stateLabel = sel.dilated
+        ? 'DILATED'
+        : isCloudStablePlatform(sel)
+        ? 'PLATFORM'
+        : sel.state.toUpperCase();
       const pct = Math.round(clamp(sel.timeLeft / sel.duration, 0, 1) * 100);
       dom.inspectorName.textContent = `CLOUD #${pad2(sel.id)}`;
       dom.inspectorState.textContent = stateLabel;
@@ -3867,6 +3986,7 @@
         vx: Math.round(gameState.player.vx),
         vy: Math.round(gameState.player.vy),
         grounded: gameState.player.grounded,
+        standingCloudId: gameState.player.standingCloudId,
         groundY: getGroundY(),
         selectedCloudId: gameState.selectedCloudId,
         hoveredCloudId: gameState.hoveredCloudId,
@@ -3882,6 +4002,7 @@
           timeLeft: Number(c.timeLeft.toFixed(1)),
           dilationRatio: Number(c.dilationRatio.toFixed(2)),
           state: c.state,
+          isPlatform: isCloudStablePlatform(c),
         })),
       }),
     };
