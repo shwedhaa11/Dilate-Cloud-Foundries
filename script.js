@@ -18,17 +18,23 @@
     playerHeight: 54,          // Visual standing height of character
     playerGroundRatio: 0.84,   // Playable cloud deck top Y as fraction of viewport height
     playerAccel: 2600,         // Ground horizontal acceleration (px/s^2)
-    playerAirAccel: 1850,      // Air horizontal acceleration (px/s^2)
+    playerAirAccel: 1950,      // Air horizontal acceleration (px/s^2)
+    playerTurnAccelMult: 1.85, // Snappy turn-around boost when reversing direction
     playerMaxSpeed: 390,       // Max horizontal run speed (px/s)
     playerGroundFriction: 11.5,// Ground deceleration damping
-    playerAirDrag: 2.2,        // Light horizontal air drag
+    playerAirDrag: 2.8,        // Smooth horizontal air drag
     playerGravity: 1650,       // Downward gravitational acceleration (px/s^2)
     playerFallMultiplier: 1.32,// Snappier downward arc after jump apex
+    playerApexThreshold: 95,   // |vy| threshold for floaty jump apex hang time
+    playerApexGravMult: 0.78,  // Reduced gravity right at jump peak
     playerJumpVelocity: 720,   // Initial upward jump impulse (~157px max height)
     playerJumpCut: 0.52,       // Short-hop multiplier when releasing Space early
     playerMaxFallSpeed: 880,   // Terminal velocity clamp
-    playerCoyoteTime: 0.11,    // Grace period for jumping just after leaving ground
-    playerJumpBuffer: 0.12,    // Input buffer window right before landing
+    playerCoyoteTime: 0.12,    // Grace period for jumping just after leaving platform
+    playerJumpBuffer: 0.13,    // Input buffer window right before landing
+    playerEdgeGrace: 8,        // Forgiving landing margin on cloud edges
+    playerHardFallDist: 175,   // Vertical drop (px) considered a hard fall
+    playerHardFallSpeed: 620,  // Impact speed (px/s) considered a hard fall
     playerFireRate: 0.145,     // Seconds between forge bolts
     bulletSpeed: 880,
     bulletLife: 1.25,
@@ -241,8 +247,14 @@
       this.playTone({ type: 'sine', freq: 420, endFreq: 740, duration: 0.11, gain: 0.04, delay: 0.02 });
     },
 
-    playLand() {
-      this.playTone({ type: 'sine', freq: 145, endFreq: 68, duration: 0.09, gain: 0.055 });
+    playLand(heavy = false) {
+      this.playTone({
+        type: heavy ? 'triangle' : 'sine',
+        freq: heavy ? 120 : 145,
+        endFreq: heavy ? 46 : 68,
+        duration: heavy ? 0.14 : 0.09,
+        gain: heavy ? 0.085 : 0.055,
+      });
     },
 
     playPlayerHit() {
@@ -410,6 +422,14 @@
         facing: 1,             // 1 = right, -1 = left
         grounded: true,
         standingCloudId: null,
+        lastLandedCloudId: null,
+        cloudHopStreak: 0,
+        landings: 0,
+        hardFalls: 0,
+        isFalling: false,
+        fallStartY: getGroundY() - CONFIG.playerHeight * 0.5,
+        fallDistance: 0,
+        peakFallSpeed: 0,
         dropThroughTimer: 0,
         coyoteTimer: 0,
         jumpBuffer: 0,
@@ -703,6 +723,14 @@
     pl.facing = 1;
     pl.grounded = true;
     pl.standingCloudId = null;
+    pl.lastLandedCloudId = null;
+    pl.cloudHopStreak = 0;
+    pl.landings = 0;
+    pl.hardFalls = 0;
+    pl.isFalling = false;
+    pl.fallStartY = pl.y;
+    pl.fallDistance = 0;
+    pl.peakFallSpeed = 0;
     pl.dropThroughTimer = 0;
     pl.coyoteTimer = 0;
     pl.jumpBuffer = 0;
@@ -1076,11 +1104,11 @@
   function seedInitialDriftingClouds() {
     const deckY = getGroundY();
     const presets = [
-      { x: view.width * 0.22, y: Math.max(150, deckY - 106), width: 138, speed: 18, duration: 18, dir: 1 },
-      { x: view.width * 0.50, y: Math.max(150, deckY - 208), width: 152, speed: 15, duration: 22, dir: -1 },
-      { x: view.width * 0.78, y: Math.max(150, deckY - 114), width: 126, speed: 22, duration: 15, dir: -1 },
-      { x: view.width * 0.35, y: Math.max(130, deckY - 295), width: 118, speed: 24, duration: 14, dir: 1 },
-      { x: view.width * 0.68, y: Math.max(130, deckY - 305), width: 130, speed: 17, duration: 20, dir: -1 },
+      { x: view.width * 0.28, y: Math.max(150, deckY - 106), width: 142, speed: 18, duration: 18, dir: 1 },
+      { x: view.width * 0.50, y: Math.max(150, deckY - 202), width: 156, speed: 15, duration: 22, dir: -1 },
+      { x: view.width * 0.72, y: Math.max(150, deckY - 110), width: 134, speed: 20, duration: 16, dir: -1 },
+      { x: view.width * 0.36, y: Math.max(130, deckY - 290), width: 124, speed: 22, duration: 15, dir: 1 },
+      { x: view.width * 0.64, y: Math.max(130, deckY - 298), width: 132, speed: 17, duration: 20, dir: -1 },
     ];
     for (let i = 0; i < presets.length; i++) {
       spawnDriftingCloud({ ...presets[i], instant: true });
@@ -1623,20 +1651,22 @@
     const groundY = getGroundY();
     const floorCenterY = groundY - pl.height * 0.5;
 
-    // 1. Horizontal input (ArrowLeft/A and ArrowRight/D)
+    // 1. Smooth horizontal movement (ArrowLeft/A and ArrowRight/D) with turn-around snap
     let moveX = 0;
     if (keys.KeyA || keys.ArrowLeft) moveX -= 1;
     if (keys.KeyD || keys.ArrowRight) moveX += 1;
 
     if (moveX !== 0) {
       pl.facing = moveX;
-      const accel = pl.grounded ? CONFIG.playerAccel : CONFIG.playerAirAccel;
+      const reversing = pl.vx !== 0 && Math.sign(pl.vx) !== moveX;
+      const baseAccel = pl.grounded ? CONFIG.playerAccel : CONFIG.playerAirAccel;
+      const accel = reversing ? baseAccel * CONFIG.playerTurnAccelMult : baseAccel;
       pl.vx += moveX * accel * dt;
     } else {
-      // Smooth ground friction or light air drag when no horizontal key is held
+      // Smooth ground friction or gentle air drag when no horizontal key is held
       const damping = pl.grounded ? CONFIG.playerGroundFriction : CONFIG.playerAirDrag;
       pl.vx *= Math.exp(-damping * dt);
-      if (Math.abs(pl.vx) < 8) pl.vx = 0;
+      if (Math.abs(pl.vx) < 6) pl.vx = 0;
     }
 
     pl.vx = clamp(pl.vx, -CONFIG.playerMaxSpeed, CONFIG.playerMaxSpeed);
@@ -1668,6 +1698,10 @@
       pl.vy = -CONFIG.playerJumpVelocity;
       pl.grounded = false;
       pl.standingCloudId = null;
+      pl.isFalling = false;
+      pl.fallStartY = pl.y;
+      pl.fallDistance = 0;
+      pl.peakFallSpeed = 0;
       pl.coyoteTimer = 0;
       pl.jumpBuffer = 0;
       // Cartoon squash-and-stretch on takeoff
@@ -1686,13 +1720,23 @@
       pl.dropThroughTimer = 0.26;
       pl.standingCloudId = null;
       pl.grounded = false;
+      pl.isFalling = true;
+      pl.fallStartY = pl.y;
+      pl.fallDistance = 0;
+      pl.peakFallSpeed = Math.max(pl.vy, 90);
       pl.vy = Math.max(pl.vy, 90);
     }
 
-    // 3. Gravity & basic vertical physics
+    // 3. Gravity with apex hang time & falling state detection
     const prevStandingCloudId = pl.standingCloudId;
+    const wasFalling = pl.isFalling;
     if (!pl.grounded) {
-      const gravMult = pl.vy > 0 ? CONFIG.playerFallMultiplier : 1;
+      const nearApex = Math.abs(pl.vy) < CONFIG.playerApexThreshold;
+      const gravMult = nearApex
+        ? CONFIG.playerApexGravMult
+        : pl.vy > 0
+        ? CONFIG.playerFallMultiplier
+        : 1;
       pl.vy = Math.min(CONFIG.playerMaxFallSpeed, pl.vy + CONFIG.playerGravity * gravMult * dt);
     }
 
@@ -1719,7 +1763,7 @@
       if (pl.vy < 0) pl.vy = 0;
     }
 
-    // 5. Solid cloud deck & stable temporary cloud platforms
+    // 5. Swept continuous collision detection: cloud deck & stable cloud platforms
     const currFeetY = pl.y + pl.height * 0.5;
     let landedOnCloud = null;
 
@@ -1733,12 +1777,14 @@
           if (cl.id !== prevStandingCloudId) continue;
           if (!isCloudStablePlatform(cl)) {
             // Cloud turned unstable or dispersed underneath the player
+            pl.isFalling = true;
+            pl.fallStartY = pl.y;
             spawnParticles(pl.x, prevFeetY, 6, '#ffe0b5', 30, 100, 2.5, 5, 0.2, 0.45);
             spawnFloatingText(pl.x, pl.y - 24, 'UNSTABLE!', '#ffad54', 12);
             break;
           }
           const surf = getCloudPlatformSurface(cl);
-          const halfW = surf.halfW + pl.halfW * 0.35;
+          const halfW = surf.halfW + pl.halfW * 0.35 + CONFIG.playerEdgeGrace;
           if (pl.x >= cl.x - halfW && pl.x <= cl.x + halfW) {
             landedOnCloud = { cl, topY: surf.topY, wasAirborne: false };
           }
@@ -1746,21 +1792,23 @@
         }
       }
 
-      // Otherwise check landing on top of any stable cloud platform
+      // Swept vertical check against all stable cloud platforms (highest surface first)
       if (!landedOnCloud) {
+        let bestTopY = Infinity;
         for (let i = 0; i < clouds.length; i++) {
           const cl = clouds[i];
           if (!isCloudStablePlatform(cl)) continue;
           const surf = getCloudPlatformSurface(cl);
-          const halfW = surf.halfW + pl.halfW * 0.35;
+          const halfW = surf.halfW + pl.halfW * 0.35 + CONFIG.playerEdgeGrace;
           if (
             pl.x >= cl.x - halfW &&
             pl.x <= cl.x + halfW &&
-            prevFeetY <= surf.topY + 16 &&
-            currFeetY >= surf.topY
+            prevFeetY <= surf.topY + 14 &&
+            currFeetY >= surf.topY &&
+            surf.topY < bestTopY
           ) {
+            bestTopY = surf.topY;
             landedOnCloud = { cl, topY: surf.topY, wasAirborne: !pl.grounded };
-            break;
           }
         }
       }
@@ -1768,43 +1816,118 @@
 
     if (landedOnCloud) {
       const { cl, topY, wasAirborne } = landedOnCloud;
-      const impactSpeed = pl.vy;
+      const impactSpeed = Math.max(pl.vy, pl.peakFallSpeed);
+      const dropDist = Math.max(0, pl.fallDistance);
       pl.y = topY - pl.height * 0.5;
       pl.vy = 0;
       pl.grounded = true;
       pl.standingCloudId = cl.id;
+      pl.isFalling = false;
+      pl.fallDistance = 0;
+      pl.peakFallSpeed = 0;
+      pl.fallStartY = pl.y;
+
       // Gently carry the player with the drifting cloud platform
       pl.x = clamp(pl.x + cl.vx * dt * (cl.dilated ? gameState.dilation.timeScale : 1), minX, maxX);
 
-      // Standing on a stable platform gently keeps it steady & gives a crisp landing cue
       if (wasAirborne) {
+        pl.landings += 1;
+        const isNewCloudHop = pl.lastLandedCloudId !== null && pl.lastLandedCloudId !== cl.id;
+        pl.lastLandedCloudId = cl.id;
+
+        if (isNewCloudHop) {
+          pl.cloudHopStreak = Math.min(6, pl.cloudHopStreak + 1);
+          const hopPts = 50 * pl.cloudHopStreak;
+          addScore(hopPts, pl.x, topY - 46, '#4de3ff', false);
+          spawnRing(pl.x, topY, 44, '#4de3ff', 0.32, 2.2);
+          spawnFloatingText(pl.x, topY - 26, `CLOUD HOP ×${pl.cloudHopStreak}`, '#ffe066', 12);
+        } else if (pl.cloudHopStreak === 0) {
+          pl.cloudHopStreak = 1;
+        }
+
         stabilizeCloud(cl, 2.2, true);
+        const isHardFall = dropDist >= CONFIG.playerHardFallDist || impactSpeed >= CONFIG.playerHardFallSpeed;
         if (impactSpeed > 120) {
-          const squash = clamp(impactSpeed / 850, 0.14, 0.28);
+          const squash = isHardFall ? 0.32 : clamp(impactSpeed / 850, 0.14, 0.26);
           pl.scaleX = 1 + squash;
           pl.scaleY = 1 - squash * 0.85;
-          spawnParticles(pl.x, topY, 6, '#ffffff', 40, 125, 3, 5.5, 0.2, 0.4);
-          audio.playLand();
+          spawnParticles(pl.x, topY, isHardFall ? 12 : 6, isHardFall ? '#ffe08a' : '#ffffff', 45, isHardFall ? 175 : 125, 3, isHardFall ? 6.5 : 5.5, 0.2, 0.45);
+          if (isHardFall) {
+            pl.hardFalls += 1;
+            gameState.shake = Math.max(gameState.shake, 6);
+          }
+          audio.playLand(isHardFall);
         }
       }
     } else {
       pl.standingCloudId = null;
-      if (pl.y >= floorCenterY) {
+
+      // Sky-void falling safety rescue check (if player ever falls below viewport)
+      if (pl.y - pl.height * 0.5 > view.height + 24) {
+        pl.isFalling = false;
+        pl.fallDistance = 0;
+        pl.peakFallSpeed = 0;
+        pl.cloudHopStreak = 0;
+        const rescue = gameState.entities.driftingClouds.find((c) => isCloudStablePlatform(c));
+        if (rescue) {
+          const surf = getCloudPlatformSurface(rescue);
+          pl.x = rescue.x;
+          pl.y = surf.topY - pl.height * 0.5;
+          pl.standingCloudId = rescue.id;
+        } else {
+          pl.x = view.width * 0.5;
+          pl.y = floorCenterY;
+        }
+        pl.vx = 0;
+        pl.vy = 0;
+        pl.grounded = true;
+        spawnFloatingText(pl.x, pl.y - 34, 'FELL!', '#ff6259', 15);
+        damagePlayer(pl.x, pl.y + 40);
+      } else if (pl.y >= floorCenterY) {
         const wasAirborne = !pl.grounded;
-        const impactSpeed = pl.vy;
+        const impactSpeed = Math.max(pl.vy, pl.peakFallSpeed);
+        const dropDist = Math.max(0, pl.fallDistance);
         pl.y = floorCenterY;
         pl.vy = 0;
         pl.grounded = true;
-        if (wasAirborne && impactSpeed > 120) {
-          // Cartoon landing squash & fluffy cloud dust puff
-          const squash = clamp(impactSpeed / 850, 0.14, 0.30);
-          pl.scaleX = 1 + squash;
-          pl.scaleY = 1 - squash * 0.85;
-          spawnParticles(pl.x, groundY - 3, 7, '#ffffff', 45, 145, 3, 6, 0.2, 0.42);
-          audio.playLand();
+        pl.isFalling = false;
+        pl.fallDistance = 0;
+        pl.peakFallSpeed = 0;
+        pl.fallStartY = pl.y;
+        pl.lastLandedCloudId = null;
+        pl.cloudHopStreak = 0;
+
+        if (wasAirborne) {
+          pl.landings += 1;
+          const isHardFall = dropDist >= CONFIG.playerHardFallDist || impactSpeed >= CONFIG.playerHardFallSpeed;
+          if (impactSpeed > 120) {
+            const squash = isHardFall ? 0.34 : clamp(impactSpeed / 850, 0.14, 0.28);
+            pl.scaleX = 1 + squash;
+            pl.scaleY = 1 - squash * 0.85;
+            spawnParticles(pl.x, groundY - 3, isHardFall ? 14 : 7, isHardFall ? '#ffe08a' : '#ffffff', 45, isHardFall ? 185 : 145, 3, isHardFall ? 6.8 : 6, 0.22, 0.48);
+            if (isHardFall) {
+              pl.hardFalls += 1;
+              gameState.shake = Math.max(gameState.shake, 7);
+              spawnFloatingText(pl.x, groundY - 58, 'HARD LAND!', '#ffd15c', 12);
+            }
+            audio.playLand(isHardFall);
+          }
         }
       } else {
         pl.grounded = false;
+        // Falling detection tracking
+        if (pl.vy > 40) {
+          if (!wasFalling) {
+            pl.fallStartY = pl.y;
+            pl.peakFallSpeed = pl.vy;
+          }
+          pl.isFalling = true;
+          pl.fallDistance = Math.max(pl.fallDistance, pl.y - pl.fallStartY);
+          pl.peakFallSpeed = Math.max(pl.peakFallSpeed, pl.vy);
+        } else {
+          pl.isFalling = false;
+          pl.fallStartY = pl.y;
+        }
       }
     }
 
@@ -3355,6 +3478,24 @@
     ctx.fill();
     ctx.restore();
 
+    // Crisp falling wind-streak lines when descending swiftly
+    if (pl.isFalling && pl.vy > 210) {
+      const streakAlpha = clamp((pl.vy - 210) / 420, 0.2, 0.72);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${streakAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      for (let s = -1; s <= 1; s += 2) {
+        const sx = pl.x + s * 22;
+        const len = 14 + (pl.vy / 880) * 18;
+        ctx.beginPath();
+        ctx.moveTo(sx, pl.y - len);
+        ctx.lineTo(sx, pl.y + 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 2. Character body pivoted at feet for crisp squash-and-stretch
     ctx.save();
     ctx.translate(pl.x, feetY);
@@ -3370,9 +3511,10 @@
     ctx.rotate(clamp(pl.vx * 0.00028 * pl.facing, -0.14, 0.14));
     ctx.translate(0, bob);
 
-    // Fluttering sky-forge scarf trailing behind neck
-    const wave1 = Math.sin(pl.scarfWave) * 4;
-    const wave2 = Math.cos(pl.scarfWave * 1.15) * 6;
+    // Fluttering sky-forge scarf trailing behind neck (lifts upward when falling!)
+    const fallLift = pl.isFalling ? -clamp(pl.vy / 48, 0, 14) : 0;
+    const wave1 = Math.sin(pl.scarfWave) * 4 + fallLift * 0.55;
+    const wave2 = Math.cos(pl.scarfWave * 1.15) * 6 + fallLift;
     ctx.fillStyle = '#ff6b4a';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2;
@@ -3987,6 +4129,12 @@
         vy: Math.round(gameState.player.vy),
         grounded: gameState.player.grounded,
         standingCloudId: gameState.player.standingCloudId,
+        lastLandedCloudId: gameState.player.lastLandedCloudId,
+        cloudHopStreak: gameState.player.cloudHopStreak,
+        landings: gameState.player.landings,
+        hardFalls: gameState.player.hardFalls,
+        isFalling: gameState.player.isFalling,
+        fallDistance: Math.round(gameState.player.fallDistance),
         groundY: getGroundY(),
         selectedCloudId: gameState.selectedCloudId,
         hoveredCloudId: gameState.hoveredCloudId,
