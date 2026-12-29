@@ -42,6 +42,7 @@
     cloudMaxDuration: 40,      // Maximum stretched cloud lifetime (s)
     cloudDilateStep: 3.5,      // Seconds added (stretch) or removed (compress) per step
     cloudStretchEnergyCost: 15,// Dilation energy consumed per cloud stretch
+    cloudCompressEnergyCost: 10,// Dilation energy consumed per cloud compression
     grazeRadius: 34,
     shiftBaseQuota: 10,
     shiftQuotaStep: 4,
@@ -393,6 +394,7 @@
         cooldownLock: false,
         timeScale: CONFIG.dilationTimeScale,
         energyPulseTimer: 0,
+        compressPulseTimer: 0,
         energyDeniedTimer: 0,
       },
 
@@ -687,6 +689,7 @@
     gameState.dilation.energy = CONFIG.dilationMaxEnergy;
     gameState.dilation.cooldownLock = false;
     gameState.dilation.energyPulseTimer = 0;
+    gameState.dilation.compressPulseTimer = 0;
     gameState.dilation.energyDeniedTimer = 0;
 
     const pl = gameState.player;
@@ -805,16 +808,17 @@
   // --------------------------------------------------------------------------
   // 10. ENTITY SPAWNERS & FX HELPERS
   // --------------------------------------------------------------------------
-  function spawnRing(x, y, maxRadius, color, duration = 0.45, lineWidth = 2.5) {
+  function spawnRing(x, y, maxRadius, color, duration = 0.45, lineWidth = 2.5, shrink = false) {
     gameState.entities.rings.push({
       x,
       y,
-      r: 8,
+      r: shrink ? maxRadius : 8,
       maxRadius,
       color,
       life: duration,
       maxLife: duration,
       lineWidth,
+      shrink,
     });
   }
 
@@ -1182,33 +1186,72 @@
       spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.76, `+${step.toFixed(1)}s · -${cost} EN`, '#5ce6ff', 13);
       audio.playCloudStretch();
     } else {
+      const cost = CONFIG.cloudCompressEnergyCost;
+      // Check dilation energy availability before compressing
+      if (gameState.dilation.cooldownLock || gameState.dilation.energy < cost) {
+        gameState.dilation.energyDeniedTimer = 0.35;
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `NEED ${cost} EN`, '#ff6259', 13);
+        audio.playEnergyDenied();
+        updateHud(true);
+        return false;
+      }
+
+      // Consume dilation energy
+      gameState.dilation.energy = Math.max(0, gameState.dilation.energy - cost);
+      gameState.dilation.compressPulseTimer = 0.38;
+      if (gameState.dilation.energy <= 0) {
+        gameState.dilation.cooldownLock = true;
+      }
+
       const nextDuration = clamp(cloud.duration - step, CONFIG.cloudMinDuration, CONFIG.cloudMaxDuration);
       cloud.duration = nextDuration;
       cloud.timeLeft = Math.max(0, cloud.timeLeft - step);
       cloud.dilationRatio = cloud.duration / cloud.baseDuration;
-      cloud.managedFlash = 0.28;
-      cloud.stretchScaleX = 0.78;
-      cloud.stretchScaleY = 1.22;
+      cloud.managedFlash = 0.38;
+      // Snappy horizontal squeeze / shrink impulse
+      cloud.stretchScaleX = 0.68;
+      cloud.stretchScaleY = 1.32;
 
       // Condense width & speed up horizontal drift slightly as cloud compresses
       cloud.width = clamp(cloud.baseWidth * lerp(0.84, 1.32, (cloud.dilationRatio - 0.5) / 1.5), 74, 220);
       const dir = cloud.vx >= 0 ? 1 : -1;
       cloud.vx = dir * (cloud.baseSpeed / clamp(cloud.dilationRatio, 0.65, 1.55));
 
+      // Amber tether beam + imploding shrink rings + inward-suction sparkle burst
+      const pl = gameState.player;
+      spawnEnergyBeam(pl.x - pl.facing * 12, pl.y + 4, cloud, '#ffaa4a', 0.38);
+      spawnRing(cloud.x, cloud.y, cloud.width * 0.96, '#ff9d47', 0.36, 3, true);
+      spawnRing(cloud.x, cloud.y, cloud.width * 0.64, '#ffe08a', 0.28, 2.2, true);
+      for (let s = 0; s < 12; s++) {
+        const ang = (s / 12) * Math.PI * 2 + rand(-0.2, 0.2);
+        const startDist = cloud.width * rand(0.45, 0.68);
+        const sx = cloud.x + Math.cos(ang) * startDist;
+        const sy = cloud.y + Math.sin(ang) * startDist * 0.55;
+        const speed = rand(120, 210);
+        gameState.particles.push({
+          x: sx,
+          y: sy,
+          vx: -Math.cos(ang) * speed,
+          vy: -Math.sin(ang) * speed * 0.6,
+          size: rand(2.2, 4.6),
+          color: s % 3 === 0 ? '#fff5d6' : s % 3 === 1 ? '#ffd15c' : '#ff9442',
+          life: rand(0.24, 0.42),
+          maxLife: 0.42,
+          drag: 1.4,
+        });
+      }
+
       if (cloud.timeLeft <= 0) {
         cloud.state = 'dispersing';
         cloud.disperseProgress = 0;
-        gameState.dilation.energy = Math.min(gameState.dilation.maxEnergy, gameState.dilation.energy + 18);
         addScore(60, cloud.x, cloud.y - 12, '#ffd15c', false);
-        spawnParticles(cloud.x, cloud.y, 12, '#ffe08a', 45, 155, 2.5, 5.5, 0.28, 0.6);
-        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.65, 'COMPRESSED!', '#ffd15c', 13);
+        spawnParticles(cloud.x, cloud.y, 14, '#ffe08a', 45, 165, 2.5, 5.5, 0.28, 0.62);
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `COMPRESSED! -${cost} EN`, '#ffd15c', 13);
       } else {
         if (cloud.timeLeft <= cloud.duration * 0.35) {
           cloud.state = 'warning';
         }
-        spawnRing(cloud.x, cloud.y, cloud.width * 0.55, '#ffad54', 0.32, 2.6);
-        spawnParticles(cloud.x, cloud.y, 6, '#ffbd69', 35, 115, 2, 4, 0.18, 0.4);
-        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `-${step.toFixed(1)}s COMPRESS`, '#ffb55e', 13);
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.76, `-${step.toFixed(1)}s · -${cost} EN`, '#ffb55e', 13);
       }
       audio.playCloudCompress();
     }
@@ -2210,7 +2253,8 @@
         continue;
       }
       const p = 1 - r.life / r.maxLife;
-      r.r = lerp(8, r.maxRadius, 1 - Math.pow(1 - p, 3));
+      const eased = 1 - Math.pow(1 - p, 3);
+      r.r = r.shrink ? lerp(r.maxRadius, 8, eased) : lerp(8, r.maxRadius, eased);
     }
 
     // Particles
@@ -2249,6 +2293,9 @@
     // Dilation gauge pulse timers
     if (gameState.dilation.energyPulseTimer > 0) {
       gameState.dilation.energyPulseTimer = Math.max(0, gameState.dilation.energyPulseTimer - dt);
+    }
+    if (gameState.dilation.compressPulseTimer > 0) {
+      gameState.dilation.compressPulseTimer = Math.max(0, gameState.dilation.compressPulseTimer - dt);
     }
     if (gameState.dilation.energyDeniedTimer > 0) {
       gameState.dilation.energyDeniedTimer = Math.max(0, gameState.dilation.energyDeniedTimer - dt);
@@ -3737,6 +3784,7 @@
     }
 
     dom.gaugeWrap.classList.toggle('energy-pulse', gameState.dilation.energyPulseTimer > 0);
+    dom.gaugeWrap.classList.toggle('energy-pulse-compress', gameState.dilation.compressPulseTimer > 0);
     dom.gaugeWrap.classList.toggle('energy-denied', gameState.dilation.energyDeniedTimer > 0);
 
     // Selected cloud lifetime inspector panel
@@ -3764,6 +3812,14 @@
         !(sel.duration >= CONFIG.cloudMaxDuration && sel.timeLeft >= CONFIG.cloudMaxDuration);
       dom.btnCloudStretch.disabled = !canStretch;
       dom.btnCloudStretch.classList.toggle('insufficient', !canStretch);
+
+      const canCompress =
+        !gameState.dilation.cooldownLock &&
+        gameState.dilation.energy >= CONFIG.cloudCompressEnergyCost &&
+        sel.state !== 'dispersing' &&
+        sel.state !== 'dispersed';
+      dom.btnCloudCompress.disabled = !canCompress;
+      dom.btnCloudCompress.classList.toggle('insufficient', !canCompress);
     } else {
       dom.cloudInspector.classList.add('hidden');
     }
