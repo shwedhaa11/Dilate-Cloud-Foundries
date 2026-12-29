@@ -38,6 +38,9 @@
     dilationRechargeRate: 20,  // Energy per second while inactive
     dilationMinRestart: 20,    // Threshold to unlock after draining dry
     dilationTimeScale: 0.25,   // Time multiplier inside the dilation ring
+    cloudMinDuration: 5,       // Minimum compressed cloud lifetime (s)
+    cloudMaxDuration: 40,      // Maximum stretched cloud lifetime (s)
+    cloudDilateStep: 3.5,      // Seconds added (stretch) or removed (compress) per step
     grazeRadius: 34,
     shiftBaseQuota: 10,
     shiftQuotaStep: 4,
@@ -70,6 +73,9 @@
     inspectorState: document.getElementById('inspector-state'),
     inspectorTime: document.getElementById('inspector-time'),
     inspectorBar: document.getElementById('inspector-bar'),
+    inspectorRatio: document.getElementById('inspector-ratio'),
+    btnCloudCompress: document.getElementById('btn-cloud-compress'),
+    btnCloudStretch: document.getElementById('btn-cloud-stretch'),
 
     overlayTitle: document.getElementById('overlay-title'),
     overlayPause: document.getElementById('overlay-pause'),
@@ -210,6 +216,16 @@
     playCloudSelect() {
       this.playTone({ type: 'sine', freq: 620, endFreq: 920, duration: 0.1, gain: 0.06 });
       this.playTone({ type: 'triangle', freq: 930, endFreq: 1180, duration: 0.09, gain: 0.035, delay: 0.03 });
+    },
+
+    playCloudStretch() {
+      this.playTone({ type: 'sine', freq: 380, endFreq: 760, duration: 0.18, gain: 0.065 });
+      this.playTone({ type: 'triangle', freq: 570, endFreq: 990, duration: 0.16, gain: 0.035, delay: 0.03 });
+    },
+
+    playCloudCompress() {
+      this.playTone({ type: 'triangle', freq: 640, endFreq: 260, duration: 0.14, gain: 0.065 });
+      this.playTone({ type: 'sine', freq: 440, endFreq: 190, duration: 0.12, gain: 0.04, delay: 0.025 });
     },
 
     playJump() {
@@ -980,15 +996,21 @@
       y,
       baseY: y,
       width,
+      baseWidth: width,
       height,
       scale: options.instant ? 1 : 0.18,
+      stretchScaleX: 1,
+      stretchScaleY: 1,
+      baseSpeed: speedMag,
       vx: dir * speedMag,
       vy: 0,
       bobPhase: rand(0, Math.PI * 2),
       bobSpeed: rand(1.0, 1.8),
       bobAmp: rand(4, 9),
+      baseDuration: duration,
       duration,
       timeLeft: options.timeLeft !== undefined ? options.timeLeft : duration,
+      dilationRatio: 1,
       age: 0,
       state: options.instant ? 'drifting' : 'forming', // 'forming' | 'drifting' | 'warning' | 'dispersing' | 'dispersed'
       alpha: options.instant ? 1 : 0,
@@ -1065,6 +1087,81 @@
     audio.playCloudSelect();
   }
 
+  function dilateCloud(cloud, deltaSeconds) {
+    if (!cloud || cloud.state === 'dispersing' || cloud.state === 'dispersed') return false;
+    const isStretch = deltaSeconds > 0;
+    const step = Math.abs(deltaSeconds);
+
+    if (isStretch) {
+      const nextDuration = clamp(cloud.duration + step, CONFIG.cloudMinDuration, CONFIG.cloudMaxDuration);
+      cloud.duration = nextDuration;
+      cloud.timeLeft = Math.min(cloud.duration, cloud.timeLeft + step);
+      cloud.dilationRatio = cloud.duration / cloud.baseDuration;
+      cloud.managedFlash = 0.32;
+      cloud.stretchScaleX = 1.24;
+      cloud.stretchScaleY = 0.86;
+
+      // Update width & slow horizontal drift slightly as cloud stretches
+      cloud.width = clamp(cloud.baseWidth * lerp(0.84, 1.32, (cloud.dilationRatio - 0.5) / 1.5), 74, 220);
+      const dir = cloud.vx >= 0 ? 1 : -1;
+      cloud.vx = dir * (cloud.baseSpeed / clamp(cloud.dilationRatio, 0.72, 1.55));
+
+      if (cloud.timeLeft > cloud.duration * 0.35 && cloud.state === 'warning') {
+        cloud.state = 'drifting';
+      }
+
+      spawnRing(cloud.x, cloud.y, cloud.width * 0.78, '#4de3ff', 0.38, 2.6);
+      spawnParticles(cloud.x, cloud.y, 7, '#7cf3ff', 40, 125, 2, 4.2, 0.2, 0.45);
+      spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `+${step.toFixed(1)}s STRETCH`, '#5ce6ff', 13);
+      audio.playCloudStretch();
+    } else {
+      const nextDuration = clamp(cloud.duration - step, CONFIG.cloudMinDuration, CONFIG.cloudMaxDuration);
+      cloud.duration = nextDuration;
+      cloud.timeLeft = Math.max(0, cloud.timeLeft - step);
+      cloud.dilationRatio = cloud.duration / cloud.baseDuration;
+      cloud.managedFlash = 0.28;
+      cloud.stretchScaleX = 0.78;
+      cloud.stretchScaleY = 1.22;
+
+      // Condense width & speed up horizontal drift slightly as cloud compresses
+      cloud.width = clamp(cloud.baseWidth * lerp(0.84, 1.32, (cloud.dilationRatio - 0.5) / 1.5), 74, 220);
+      const dir = cloud.vx >= 0 ? 1 : -1;
+      cloud.vx = dir * (cloud.baseSpeed / clamp(cloud.dilationRatio, 0.65, 1.55));
+
+      if (cloud.timeLeft <= 0) {
+        cloud.state = 'dispersing';
+        cloud.disperseProgress = 0;
+        gameState.dilation.energy = Math.min(gameState.dilation.maxEnergy, gameState.dilation.energy + 18);
+        addScore(60, cloud.x, cloud.y - 12, '#ffd15c', false);
+        spawnParticles(cloud.x, cloud.y, 12, '#ffe08a', 45, 155, 2.5, 5.5, 0.28, 0.6);
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.65, 'COMPRESSED!', '#ffd15c', 13);
+      } else {
+        if (cloud.timeLeft <= cloud.duration * 0.35) {
+          cloud.state = 'warning';
+        }
+        spawnRing(cloud.x, cloud.y, cloud.width * 0.55, '#ffad54', 0.32, 2.6);
+        spawnParticles(cloud.x, cloud.y, 6, '#ffbd69', 35, 115, 2, 4, 0.18, 0.4);
+        spawnFloatingText(cloud.x, cloud.y - cloud.height * 0.72, `-${step.toFixed(1)}s COMPRESS`, '#ffb55e', 13);
+      }
+      audio.playCloudCompress();
+    }
+
+    updateHud(true);
+    return true;
+  }
+
+  function stretchSelectedCloud() {
+    const target = getSelectedCloud();
+    if (!target) return false;
+    return dilateCloud(target, CONFIG.cloudDilateStep);
+  }
+
+  function compressSelectedCloud() {
+    const target = getSelectedCloud();
+    if (!target) return false;
+    return dilateCloud(target, -CONFIG.cloudDilateStep);
+  }
+
   function stabilizeCloud(cloud, amount, awardPoints = true) {
     if (cloud.state === 'dispersing' || cloud.state === 'dispersed') return false;
     const prevState = cloud.state;
@@ -1138,6 +1235,12 @@
         }
       } else if (code === 'KeyR' && gameState.phase === 'gameover') {
         startGame();
+      } else if (gameState.phase === 'playing' && gameState.selectedCloudId !== null) {
+        if (code === 'KeyE' || code === 'Equal' || code === 'NumpadAdd') {
+          stretchSelectedCloud();
+        } else if (code === 'KeyQ' || code === 'Minus' || code === 'NumpadSubtract') {
+          compressSelectedCloud();
+        }
       }
     });
 
@@ -1207,6 +1310,24 @@
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    // Mouse wheel stretches (up) or compresses (down) selected/hovered cloud
+    canvas.addEventListener('wheel', (e) => {
+      if (gameState.phase !== 'playing') return;
+      const target =
+        getSelectedCloud() ||
+        (gameState.hoveredCloudId !== null
+          ? gameState.entities.driftingClouds.find((c) => c.id === gameState.hoveredCloudId)
+          : null);
+      if (!target) return;
+      e.preventDefault();
+      audio.ensure();
+      if (gameState.selectedCloudId !== target.id) {
+        gameState.selectedCloudId = target.id;
+      }
+      if (e.deltaY < 0) dilateCloud(target, CONFIG.cloudDilateStep);
+      else if (e.deltaY > 0) dilateCloud(target, -CONFIG.cloudDilateStep);
+    }, { passive: false });
+
     // Simple touch drag-to-pilot + auto-fire on touch devices
     canvas.addEventListener('touchstart', (e) => {
       if (gameState.phase !== 'playing' || e.changedTouches.length === 0) return;
@@ -1256,6 +1377,14 @@
     dom.btnTitleGo.addEventListener('click', returnToTitle);
     dom.btnPause.addEventListener('click', togglePause);
     dom.btnMute.addEventListener('click', () => audio.toggleMute());
+    dom.btnCloudStretch.addEventListener('click', () => {
+      audio.ensure();
+      stretchSelectedCloud();
+    });
+    dom.btnCloudCompress.addEventListener('click', () => {
+      audio.ensure();
+      compressSelectedCloud();
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -1881,6 +2010,10 @@
 
       cl.age += dt;
       cl.bobPhase += localDt * cl.bobSpeed;
+      const targetSX = clamp(lerp(0.84, 1.24, (cl.dilationRatio - 0.5) / 1.2), 0.78, 1.32);
+      const targetSY = clamp(1 / Math.sqrt(targetSX), 0.84, 1.16);
+      cl.stretchScaleX = lerp(cl.stretchScaleX, targetSX, clamp(dt * 8, 0, 1));
+      cl.stretchScaleY = lerp(cl.stretchScaleY, targetSY, clamp(dt * 8, 0, 1));
       if (cl.managedFlash > 0) {
         cl.managedFlash = Math.max(0, cl.managedFlash - dt);
       }
@@ -3227,7 +3360,7 @@
       ctx.save();
       ctx.globalAlpha = cl.alpha;
       ctx.translate(cl.x + jitterX, cl.y);
-      ctx.scale(cl.scale, cl.scale);
+      ctx.scale(cl.scale * cl.stretchScaleX, cl.scale * cl.stretchScaleY);
 
       // Soft ambient highlight when dilated or recently managed
       if (cl.dilated || cl.managedFlash > 0) {
@@ -3326,7 +3459,8 @@
         ctx.restore();
 
         // Bold floating lifetime badge right above the selected cloud
-        const labelText = `CLOUD #${pad2(cl.id)} · ${cl.timeLeft.toFixed(1)}s`;
+        const ratioSuffix = Math.abs(cl.dilationRatio - 1) > 0.04 ? ` · ${cl.dilationRatio.toFixed(1)}×` : '';
+        const labelText = `CLOUD #${pad2(cl.id)} · ${cl.timeLeft.toFixed(1)}s${ratioSuffix}`;
         const tagY = -cl.height * 0.88 - 10;
         ctx.save();
         ctx.font = "700 12px 'Cascadia Mono', Consolas, monospace";
@@ -3477,6 +3611,9 @@
       dom.inspectorBar.style.width = `${pct}%`;
       dom.inspectorBar.classList.toggle('warning', isWarn && !sel.dilated);
       dom.cloudInspector.classList.toggle('warning', isWarn && !sel.dilated);
+      dom.inspectorRatio.textContent = `${sel.dilationRatio.toFixed(2)}×`;
+      dom.inspectorRatio.classList.toggle('stretched', sel.dilationRatio > 1.03);
+      dom.inspectorRatio.classList.toggle('compressed', sel.dilationRatio < 0.97);
     } else {
       dom.cloudInspector.classList.add('hidden');
     }
@@ -3534,8 +3671,10 @@
           width: Math.round(c.width),
           height: Math.round(c.height),
           vx: Number(c.vx.toFixed(1)),
+          baseDuration: Number(c.baseDuration.toFixed(1)),
           duration: Number(c.duration.toFixed(1)),
           timeLeft: Number(c.timeLeft.toFixed(1)),
+          dilationRatio: Number(c.dilationRatio.toFixed(2)),
           state: c.state,
         })),
       }),

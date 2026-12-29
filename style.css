@@ -352,7 +352,7 @@ body {
   position: absolute;
   right: 22px;
   bottom: 18px;
-  width: 214px;
+  width: 224px;
   padding: 10px 14px 12px;
   border-radius: 12px;
   background: var(--slate-glass);
@@ -361,7 +361,7 @@ body {
     0 10px 26px rgba(14, 40, 72, 0.34),
     0 0 18px rgba(77, 227, 255, 0.25);
   backdrop-filter: blur(8px);
-  pointer-events: none;
+  pointer-events: auto;
   z-index: 12;
   transition: border-color 0.2s ease, opacity 0.2s ease;
 }
@@ -438,6 +438,67 @@ body {
 
 .inspector-fill.warning {
   background: linear-gradient(90deg, #ff7847, #ffd15c);
+}
+
+.inspector-dilation-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 8px 0 6px;
+}
+
+.inspector-ratio {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.inspector-ratio.stretched {
+  color: #79f2ff;
+}
+
+.inspector-ratio.compressed {
+  color: #ffad5c;
+}
+
+.inspector-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dilate-btn {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.15s ease, background 0.15s ease;
+}
+
+.dilate-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.12);
+}
+
+.dilate-btn:active {
+  transform: translateY(0);
+}
+
+.dilate-btn.compress {
+  background: rgba(255, 148, 72, 0.22);
+  border-color: rgba(255, 168, 92, 0.65);
+  color: #ffdfb8;
+}
+
+.dilate-btn.stretch {
+  background: rgba(77, 227, 255, 0.2);
+  border-color: rgba(77, 227, 255, 0.68);
+  color: #ccf8ff;
 }
 
 @media (max-width: 720px) {
