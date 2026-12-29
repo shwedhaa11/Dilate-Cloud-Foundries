@@ -306,13 +306,75 @@ body {
 .gauge-wrap.energy-denied {
   border-color: var(--danger);
   box-shadow: 0 0 20px rgba(255, 98, 89, 0.55);
+  animation: energyShake 0.28s ease;
+}
+
+@keyframes energyShake {
+  0%, 100% { transform: translate(-50%, 0); }
+  25% { transform: translate(calc(-50% - 6px), 0); }
+  50% { transform: translate(calc(-50% + 6px), 0); }
+  75% { transform: translate(calc(-50% - 4px), 0); }
 }
 
 .gauge-meta {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 6px;
+}
+
+.gauge-right-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dilation-value {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: 0.04em;
+}
+
+.dilation-value.low {
+  color: #ff8e85;
+}
+
+.gauge-fill.low {
+  background: linear-gradient(90deg, #ff5e54, #ffaa4a);
+  box-shadow: 0 0 12px rgba(255, 98, 89, 0.55);
+}
+
+.gauge-costs {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.gauge-cost-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.gauge-cost-tag.stretch {
+  color: #84efff;
+}
+
+.gauge-cost-tag.compress {
+  color: #ffd08a;
+}
+
+.gauge-cost-tag.unaffordable {
+  color: #ff7e75;
+  opacity: 0.72;
+  text-decoration: line-through;
 }
 
 .dilation-state {

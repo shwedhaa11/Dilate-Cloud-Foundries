@@ -66,15 +66,22 @@
       </div>
     </header>
 
-    <!-- Bottom Dilation Pressure Gauge -->
+    <!-- Bottom Dilation Energy Gauge -->
     <div id="gauge-wrap" class="gauge-wrap" aria-hidden="true">
       <div class="gauge-meta">
-        <span class="hud-label">DILATION PRESSURE</span>
-        <span id="hud-dilation-state" class="dilation-state">READY</span>
+        <span class="hud-label">DILATION ENERGY</span>
+        <div class="gauge-right-meta">
+          <strong id="hud-dilation-value" class="dilation-value">100 / 100 EN</strong>
+          <span id="hud-dilation-state" class="dilation-state">READY</span>
+        </div>
       </div>
       <div class="gauge-track">
         <div id="hud-dilation-bar" class="gauge-fill"></div>
         <div class="gauge-ticks"></div>
+      </div>
+      <div class="gauge-costs">
+        <span id="cost-stretch" class="gauge-cost-tag stretch">STRETCH 15 EN</span>
+        <span id="cost-compress" class="gauge-cost-tag compress">COMPRESS 10 EN</span>
       </div>
     </div>
 

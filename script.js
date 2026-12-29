@@ -75,7 +75,10 @@
     shiftBar: document.getElementById('hud-shift-bar'),
     hull: document.getElementById('hud-hull'),
     dilationBar: document.getElementById('hud-dilation-bar'),
+    dilationValue: document.getElementById('hud-dilation-value'),
     dilationState: document.getElementById('hud-dilation-state'),
+    costStretch: document.getElementById('cost-stretch'),
+    costCompress: document.getElementById('cost-compress'),
 
     cloudInspector: document.getElementById('cloud-inspector'),
     inspectorName: document.getElementById('inspector-name'),
@@ -4019,24 +4022,36 @@
       }
     }
 
+    const curEn = Math.round(gameState.dilation.energy);
+    const maxEn = Math.round(gameState.dilation.maxEnergy);
     const dilPct = Math.round((gameState.dilation.energy / gameState.dilation.maxEnergy) * 100);
+    const canAffordStretch = !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudStretchEnergyCost;
+    const canAffordCompress = !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudCompressEnergyCost;
+
     if (force || c.dilPct !== dilPct) {
       c.dilPct = dilPct;
       dom.dilationBar.style.width = `${dilPct}%`;
     }
+    dom.dilationBar.classList.toggle('low', !canAffordStretch || gameState.dilation.cooldownLock);
+    dom.dilationValue.textContent = `${curEn} / ${maxEn} EN`;
+    dom.dilationValue.classList.toggle('low', !canAffordCompress || gameState.dilation.cooldownLock);
+    dom.costStretch.classList.toggle('unaffordable', !canAffordStretch);
+    dom.costCompress.classList.toggle('unaffordable', !canAffordCompress);
 
     const label = gameState.dilation.active
       ? 'ACTIVE'
       : gameState.dilation.cooldownLock
       ? 'VENTING'
-      : dilPct < 25
+      : !canAffordCompress
+      ? 'EMPTY'
+      : !canAffordStretch
       ? 'LOW'
       : 'READY';
     if (force || c.dilLabel !== label) {
       c.dilLabel = label;
       dom.dilationState.textContent = label;
       dom.dilationState.classList.toggle('active', label === 'ACTIVE');
-      dom.dilationState.classList.toggle('low', label === 'VENTING' || label === 'LOW');
+      dom.dilationState.classList.toggle('low', label === 'VENTING' || label === 'LOW' || label === 'EMPTY');
       dom.gaugeWrap.classList.toggle('dilating', label === 'ACTIVE');
     }
 
@@ -4123,6 +4138,9 @@
         shift: gameState.shift,
         hp: gameState.player.hp,
         dilationEnergy: Math.round(gameState.dilation.energy),
+        maxDilationEnergy: Math.round(gameState.dilation.maxEnergy),
+        canStretch: !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudStretchEnergyCost,
+        canCompress: !gameState.dilation.cooldownLock && gameState.dilation.energy >= CONFIG.cloudCompressEnergyCost,
         x: Math.round(gameState.player.x),
         y: Math.round(gameState.player.y),
         vx: Math.round(gameState.player.vx),
