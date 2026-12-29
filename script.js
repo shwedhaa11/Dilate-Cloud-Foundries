@@ -44,8 +44,8 @@
     dilationRechargeRate: 20,  // Energy per second while inactive
     tutorialMaxEnergy: 150,    // Generous energy pool in the easy tutorial level
     tutorialRechargeRate: 36,  // Fast calm recharge in tutorial mode
-    level2MaxEnergy: 90,       // Balanced energy pool in Level 2
-    level2RechargeRate: 15,    // Moderate energy recharge in Level 2
+    level2MaxEnergy: 100,      // Generous energy pool in Level 2
+    level2RechargeRate: 20,    // Comfortable energy recharge in Level 2
     dilationMinRestart: 20,    // Threshold to unlock after draining dry
     dilationTimeScale: 0.25,   // Time multiplier inside the dilation ring
     cloudMinDuration: 5,       // Minimum compressed cloud lifetime (s)
@@ -794,8 +794,8 @@
   function positionTutorialGoal() {
     const deckY = getGroundY();
     gameState.goal.x = Math.min(view.width - 104, view.width * 0.86);
-    gameState.goal.y = Math.max(175, deckY - 270);
-    gameState.goal.width = clamp(view.width * 0.12, 128, 168);
+    gameState.goal.y = Math.max(175, deckY - 245);
+    gameState.goal.width = clamp(view.width * 0.12, 134, 174);
     gameState.goal.height = 42;
   }
 
@@ -807,10 +807,10 @@
 
     // Gentle, wide, very slow-moving 4-cloud staircase leading to the destination cloud
     const steps = [
-      { x: view.width * 0.24, y: Math.max(175, deckY - 82), width: 158, speed: 6, duration: 38, dir: 1 },
-      { x: view.width * 0.40, y: Math.max(165, deckY - 144), width: 162, speed: 5, duration: 40, dir: -1 },
-      { x: view.width * 0.56, y: Math.max(155, deckY - 204), width: 160, speed: 6, duration: 40, dir: 1 },
-      { x: view.width * 0.72, y: Math.max(150, deckY - 252), width: 156, speed: 5, duration: 40, dir: -1 },
+      { x: view.width * 0.24, y: Math.max(175, deckY - 78), width: 184, speed: 4, duration: 40, dir: 1 },
+      { x: view.width * 0.40, y: Math.max(165, deckY - 134), width: 188, speed: 3, duration: 40, dir: -1 },
+      { x: view.width * 0.56, y: Math.max(155, deckY - 188), width: 186, speed: 4, duration: 40, dir: 1 },
+      { x: view.width * 0.72, y: Math.max(150, deckY - 234), width: 182, speed: 3, duration: 40, dir: -1 },
     ];
     for (let i = 0; i < steps.length; i++) {
       spawnDriftingCloud({ ...steps[i], instant: true });
@@ -826,44 +826,41 @@
   function seedLevel2() {
     const deckY = getGroundY();
     positionTutorialGoal();
-    gameState.goal.y = Math.max(155, deckY - 305);
-    gameState.goal.width = clamp(view.width * 0.10, 108, 140);
+    gameState.goal.y = Math.max(155, deckY - 270);
+    gameState.goal.width = clamp(view.width * 0.11, 122, 156);
     gameState.goal.active = true;
     gameState.goal.phase = 0;
 
-    // Moderately paced drifting clouds with fair platform widths
+    // Comfortable drifting clouds with generous platform widths
     const platforms = [
-      { x: view.width * 0.24, y: Math.max(155, deckY - 102), width: 112, speed: 28, duration: 13.5, dir: 1 },
-      { x: view.width * 0.44, y: Math.max(150, deckY - 184), width: 104, speed: 32, duration: 12.0, dir: -1 },
-      { x: view.width * 0.64, y: Math.max(145, deckY - 258), width: 98, speed: 36, duration: 11.5, dir: 1 },
-      { x: view.width * 0.76, y: Math.max(145, deckY - 158), width: 108, speed: 30, duration: 12.5, dir: -1 },
+      { x: view.width * 0.24, y: Math.max(155, deckY - 94), width: 136, speed: 18, duration: 18, dir: 1 },
+      { x: view.width * 0.44, y: Math.max(150, deckY - 168), width: 128, speed: 22, duration: 16, dir: -1 },
+      { x: view.width * 0.64, y: Math.max(145, deckY - 236), width: 124, speed: 24, duration: 16, dir: 1 },
+      { x: view.width * 0.76, y: Math.max(145, deckY - 146), width: 132, speed: 20, duration: 17, dir: -1 },
     ];
     for (let i = 0; i < platforms.length; i++) {
       spawnDriftingCloud({ ...platforms[i], instant: true });
     }
 
-    // One patrolling sky-cinder guarding the upper ascent
-    spawnEnemy('cinder', { x: view.width * 0.60, y: Math.max(130, deckY - 235) });
-
     // Moving Sky-Forge Obstacle Blocks
     spawnMovingBlock({
       pattern: 'vertical',
       x: view.width * 0.34,
-      y: Math.max(150, deckY - 145),
-      width: 64,
+      y: Math.max(150, deckY - 135),
+      width: 68,
       height: 30,
-      rangeY: 52,
-      speed: 1.8,
+      rangeY: 46,
+      speed: 1.4,
       hazard: false,
     });
     spawnMovingBlock({
       pattern: 'horizontal',
       x: view.width * 0.55,
-      y: Math.max(145, deckY - 224),
-      width: 62,
-      height: 26,
-      rangeX: 75,
-      speed: 1.5,
+      y: Math.max(145, deckY - 208),
+      width: 60,
+      height: 24,
+      rangeX: 58,
+      speed: 1.1,
       hazard: true,
     });
   }
